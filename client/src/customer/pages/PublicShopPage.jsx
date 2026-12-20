@@ -587,13 +587,13 @@ const PublicShopPage = () => {
     <div className="min-h-screen bg-background text-foreground pb-16">
       {/* Slim Top Bar */}
       <header className="sticky top-0 z-30 border-b border-border bg-background">
-        <div className="mx-auto flex h-13 max-w-3xl items-center justify-between px-4 py-2.5">
-          <Link to="/" className="flex items-center gap-2">
-            <BrandMark size={22} />
-            <span className="text-sm font-semibold">PrintHub</span>
+        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-3 px-4">
+          <Link to="/" className="flex shrink-0 items-center gap-2">
+            <BrandMark size={26} />
+            <span className="hidden text-sm font-semibold sm:inline">PrintHub</span>
           </Link>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <span
               className={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-[11px] font-medium ${
                 shop.isOnline
@@ -606,7 +606,8 @@ const PublicShopPage = () => {
                   shop.isOnline ? 'bg-emerald-600' : 'bg-rose-600'
                 }`}
               />
-              {shop.isOnline ? 'Counter Online' : 'Counter Offline'}
+              <span className="hidden sm:inline">Counter</span>
+              {shop.isOnline ? 'Online' : 'Offline'}
             </span>
             <button
               type="button"
