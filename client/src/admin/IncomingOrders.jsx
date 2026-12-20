@@ -185,9 +185,9 @@ const IncomingOrders = () => {
                     {(transfer.fileSummary || []).map((f) => (
                       <div
                         key={f.fileId}
-                        className="flex items-center justify-between px-3 py-2 text-xs"
+                        className="flex items-center justify-between gap-3 px-3 py-2 text-xs"
                       >
-                        <span className="truncate font-medium">{f.originalName}</span>
+                        <span className="min-w-0 truncate font-medium">{f.originalName}</span>
                         <span className="shrink-0 font-mono text-muted-foreground">
                           {formatBytes(f.size)}
                         </span>
@@ -264,7 +264,17 @@ const IncomingOrders = () => {
                       <span className="font-mono text-xs font-medium text-primary">
                         {order.orderNumber}
                       </span>
-                      <span className="rounded-sm border border-border bg-muted px-2 py-0.5 font-mono text-[10px] uppercase">
+                      <span
+                        className={`rounded-sm border px-2 py-0.5 font-mono text-[10px] uppercase ${
+                          order.status === 'pending'
+                            ? 'border-amber-600/25 bg-amber-500/10 text-amber-800 dark:text-amber-400'
+                            : order.status === 'completed'
+                              ? 'border-emerald-600/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                              : ['accepted', 'printing'].includes(order.status)
+                                ? 'border-primary/25 bg-primary/10 text-primary'
+                                : 'border-destructive/25 bg-destructive/10 text-destructive'
+                        }`}
+                      >
                         {order.status}
                       </span>
                     </div>

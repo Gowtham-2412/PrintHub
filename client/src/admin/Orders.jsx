@@ -170,21 +170,21 @@ const Orders = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2.5">
-          <div className="relative">
+        <div className="flex w-full flex-wrap gap-2.5 md:w-auto">
+          <div className="relative w-full sm:w-64">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search order # or customer..."
-              className="h-9 rounded-md border border-input bg-card pl-8 pr-3 text-sm outline-none focus:border-primary"
+              className="h-9 w-full rounded-md border border-input bg-card pl-8 pr-3 text-sm outline-none focus:border-primary"
             />
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm outline-none focus:border-primary"
+            className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm outline-none focus:border-primary sm:w-auto"
           >
             <option value="all">All Statuses</option>
             <option value="pending">Pending</option>
@@ -294,7 +294,7 @@ const Orders = () => {
                   </div>
                 </div>
 
-                <div className="w-full shrink-0 space-y-3 rounded-md border border-border bg-secondary p-4 lg:w-68">
+                <div className="w-full shrink-0 space-y-3 rounded-md border border-border bg-secondary p-4 lg:w-72">
                   <div>
                     <label className="mb-1 block text-[11px] font-medium text-muted-foreground">
                       Status
