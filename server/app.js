@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
-import env from './config/env.js';
+import env, { isOriginAllowed } from './config/env.js';
 import { sanitizeRequest } from './middleware/validate.js';
 import { apiLimiter } from './middleware/rateLimiters.js';
 import authRoutes from './routes/v1/authRoutes.js';
@@ -22,17 +22,10 @@ export const createApp = () => {
     })
   );
 
-  const isDevOriginAllowed = (origin = '') =>
-    !env.isProd &&
-    /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/i.test(
-      origin
-    );
-
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin) return callback(null, true);
-        if (env.corsOrigins.includes(origin) || isDevOriginAllowed(origin)) {
+        if (isOriginAllowed(origin)) {
           return callback(null, true);
         }
         return callback(new Error(`Origin ${origin} not allowed by CORS`));

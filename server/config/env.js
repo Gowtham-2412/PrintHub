@@ -33,4 +33,18 @@ export const env = {
   defaultRetentionDays: Number(process.env.DEFAULT_RETENTION_DAYS || 7),
 };
 
+export const isDevOriginAllowed = (origin = '') =>
+  !env.isProd &&
+  /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/i.test(
+    origin
+  );
+
+export const isOriginAllowed = (origin = '') => {
+  if (!origin) return true;
+  if (env.corsOrigins.includes(origin) || isDevOriginAllowed(origin)) {
+    return true;
+  }
+  return false;
+};
+
 export default env;

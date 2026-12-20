@@ -2,7 +2,7 @@ import { Server } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import env from '../config/env.js';
+import env, { isOriginAllowed } from '../config/env.js';
 import Shop from '../models/shop.js';
 import User from '../models/user.js';
 import Order from '../models/order.js';
@@ -41,7 +41,12 @@ const isRelayCandidateString = (candidateStr = '') => /\btyp\s+relay\b/i.test(ca
 export const attachSignallingServer = (httpServer) => {
   const io = new Server(httpServer, {
     cors: {
-      origin: env.corsOrigins,
+      origin: (origin, callback) => {
+        if (isOriginAllowed(origin)) {
+          return callback(null, true);
+        }
+        return callback(new Error(`Origin ${origin} not allowed by Socket.IO CORS`));
+      },
       credentials: true,
     },
     pingInterval: 15000,
@@ -287,17 +292,17 @@ export const attachSignallingServer = (httpServer) => {
         await session.save();
         socket.join(`transfer:${session._id}`);
 
+        io.to(`transfer:${session._id}`).emit('transfer:accept', {
+          transferId: String(session._id),
+          shopId,
+        });
+
         await recordAudit({
           shopId,
           actorUserId: socket.data.userId,
           action: 'TRANSFER_ACCEPT',
           targetType: 'TransferSession',
           targetId: session._id,
-        });
-
-        io.to(`transfer:${session._id}`).emit('transfer:accept', {
-          transferId: String(session._id),
-          shopId,
         });
       });
 
@@ -440,6 +445,7 @@ export const attachSignallingServer = (httpServer) => {
       const session = await authorizeTransferAccess(socket, parsed.data.transferId);
       if (!session || new Date() > session.negotiationExpiresAt) return;
 
+      socket.join(`transfer:${session._id}`);
       socket.to(`transfer:${session._id}`).emit('webrtc:ice-candidate', {
         transferId: String(session._id),
         candidate: parsed.data.candidate,
