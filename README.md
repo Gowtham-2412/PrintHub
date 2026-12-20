@@ -1,94 +1,55 @@
-# Business System
+# PrintHub — Multi-Tenant Printing Shop Management & Direct P2P Document Transfer
 
-Full-stack print-service management app with:
-- Customer flow for authentication, selecting services, uploading files, placing orders, and tracking order status.
-- Admin panel for managing services, reviewing orders, updating status, and finalizing payable amount.
+PrintHub is a multi-tenant SaaS platform for printing shops. Each registered shop gets an isolated dashboard, business profile, service catalog, customer CRM, downloadable QR code, and mobile-first public submission page (`/shop/:slug`).
 
-## Tech Stack
+Customer documents are transferred **directly browser-to-browser over DTLS-encrypted WebRTC DataChannels** (STUN-only, zero cloud document storage).
 
-- Frontend: React, Vite, Tailwind CSS, Axios, React Router, Framer Motion
-- Backend: Node.js, Express, MongoDB (Mongoose), JWT auth, Multer, Cloudinary
+## Architecture Overview
 
-## Project Structure
+- **Frontend (`client/`)**: React 19, Vite, TypeScript + JSX, Tailwind CSS, Lucide icons, Dexie (IndexedDB), `qrcode`, `socket.io-client`, `recharts`, `print-js`.
+- **Backend (`server/`)**: Node.js (ESM), Express 5 (`/api/v1`), MongoDB + Mongoose 9, Socket.IO signalling, Helmet, Zod validation, `cookie-parser`, `express-rate-limit`.
+- **Zero Cloud Document Storage**: No Cloudinary, S3, Firebase Storage, or MongoDB binary/base64 document storage. MongoDB stores order and transfer metadata only; received files are stored as `Blob` objects in the shop owner's browser IndexedDB.
 
-```text
-.
-|- client/   # React + Vite frontend
-|- server/   # Express + MongoDB backend
-```
+## Key Features
 
-## Features
-
-- User registration and login with JWT
-- Role-based behavior (`costumer` and `owner`)
-- Service catalog (active/inactive, price/unit management)
-- Cart workflow with file upload and instructions
-- Order lifecycle:
-  - Create order with files
-  - Customer: view own orders
-  - Admin: view all orders, update status, finalize total amount
-- Cloudinary-backed file storage and signed URLs for access
-
-## Environment Variables
-
-Create `server/.env` with:
-
-```env
-PORT=5000
-MONGO_URI=your_mongodb_connection_string
-JWT_SECRET=your_jwt_secret
-CLOUD_NAME=your_cloudinary_cloud_name
-CLOUDINARY_API_KEY=your_cloudinary_api_key
-CLOUDINARY_API_SECRET=your_cloudinary_api_secret
-```
+- **Multi-Tenant Shop Accounts**: Shop owners register/log in with short-lived in-memory access tokens and `HttpOnly` refresh cookies (`POST /api/v1/auth/*`).
+- **Permanent QR & Public Slug**: Every shop receives `/shop/:slug` and downloadable PNG/SVG QR codes containing only the public URL. Editing the business name preserves the slug and QR code.
+- **Customer Passport (IndexedDB)**: Local-first customer profile autofill across PrintHub shops with edit, clear, opt-out, and explicit per-shop consent.
+- **WebRTC Direct Transfer Engine**: STUN-only `RTCPeerConnection` (rejects relay candidates), ordered `RTCDataChannel`, 16 KB binary chunk framing, `bufferedAmountLowThreshold` flow control, chunk ACKs, and SHA-256 verification.
+- **7-Day Retention & Cleanup**:
+  - Cloud metadata (`TransferSession`, `Order`) uses MongoDB TTL indexes plus application-level expiry filtering and periodic cleanup.
+  - Shop browser documents (`IndexedDB`) enforce configurable retention (default 7 days) on dashboard startup and document access, plus manual cleanup controls. *Note: Browser IndexedDB cleanup cannot run while the browser is closed, and browser storage persistence is best-effort.*
 
 ## Local Setup
 
 ### 1) Install dependencies
 
 ```bash
-cd server
-npm install
-
-cd ../client
-npm install
+cd server && npm install
+cd ../client && npm install
 ```
 
-### 2) Run backend
+### 2) Configure environment variables
+
+Copy `server/.env.example` to `server/.env` and `client/.env.example` to `client/.env`.
+
+### 3) Run database migration (if upgrading from single-tenant PrintHub)
 
 ```bash
 cd server
-npm start
+node scripts/migrateSingleToMultiTenant.js
 ```
 
-Backend runs on `http://localhost:5000`.
-
-### 3) Run frontend
+### 4) Start backend and frontend
 
 ```bash
-cd client
-npm run dev
+cd server && npm run dev
+cd client && npm run dev
 ```
 
-Frontend runs on Vite default URL (usually `http://localhost:5173`).
+## Testing
 
-## API Base
-
-Frontend Axios base URL is:
-
-`http://localhost:5000/api`
-
-Main route groups:
-- `/api/auth` (register/login)
-- `/api/service` (list/create/update/delete services)
-- `/api/order` (create orders, list orders, update status/pricing)
-
-## Notes
-
-- Admin-only UI is available under `/admin`.
-- To access admin actions, the user must have `role: "owner"` in the database.
-- Sample Admin details
 ```bash
-email: admin@printhub.com
-password: admin@1234
+cd server && npm test
+cd client && npm run typecheck && npm test
 ```

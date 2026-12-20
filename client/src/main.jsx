@@ -1,20 +1,22 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
-import './index.css'
-import App from './App.jsx'
-import { AuthProvider } from './context/AuthContext.jsx'
-import { CartProvider } from './context/CartContet.jsx'
+import { StrictMode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
+import './index.css';
+import App from './App.jsx';
+import { AuthProvider } from './context/AuthContext.jsx';
+import { ThemeProvider } from './context/ThemeContext.jsx';
+import { ShopSocketProvider } from './context/ShopSocketContext.jsx';
 
 createRoot(document.getElementById('root')).render(
-  <AuthProvider>
-    <CartProvider>
-
-  <BrowserRouter>
   <StrictMode>
-    <App />
-  </StrictMode>,
-  </BrowserRouter>
-    </CartProvider>
-  </AuthProvider>
-)
+    <ThemeProvider>
+      <AuthProvider>
+        <ShopSocketProvider>
+          <BrowserRouter>
+            <App />
+          </BrowserRouter>
+        </ShopSocketProvider>
+      </AuthProvider>
+    </ThemeProvider>
+  </StrictMode>
+);

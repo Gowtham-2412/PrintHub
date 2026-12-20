@@ -1,39 +1,56 @@
-import { MailIcon, MapPinIcon, PhoneIcon } from 'lucide-react'
-import React from 'react'
+import React from 'react';
+import { useNavigate } from 'react-router-dom';
+import BrandMark from '../../components/BrandMark';
 
 const Footer = () => {
+  const navigate = useNavigate();
+
   return (
-    <footer className='bg-[#000000b6] min-h-[40vh] py-10' id='contact'>
-      <div className='w-full md:w-3/4 h-full mx-auto flex flex-col md:flex-row justify-center md:justify-between items-center gap-10 md:gap-0'>
-        <div className='flex flex-col justify-center items-center md:items-start gap-6 text-white tracking-wide'>
-          <p className='flex justify-center items-center gap-3'>
-            <PhoneIcon fill='white'/>
-            <span className='group'>
-              +91 9782357274
-            </span>
-          </p>
-          <p className='flex justify-center items-center gap-3'>
-            <MailIcon/>
-            <span className='group'>
-              printhub.org@gmail.com
-            </span>
-          </p>
-        </div>
-        <div className='flex flex-col gap-4 text-center md:text-left'>
-          <div className='flex flex-col md:flex-row justify-center items-center md:justify-start md:items-start gap-3 text-white tracking-wide'>
-            <MapPinIcon color='white'/>
-            <p className='w-full md:w-3/5'>
-              23/420, Alankar Center, Mulapet, Nellore,
-              Andhra Pradesh, India, 524003
+    <footer className="border-t border-border bg-card py-10 text-muted-foreground">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="flex items-center gap-2 text-left"
+            >
+              <BrandMark size={22} />
+              <span className="text-base font-semibold text-foreground">PrintHub</span>
+            </button>
+            <p className="text-xs">
+              Direct browser-to-counter document transfer &amp; shop management.
             </p>
           </div>
-          <p className='text-[#ffffffba] text-sm mt-4'>
-            Copyright @2026 Printhub Org
-          </p>
+
+          <div className="flex flex-wrap items-center gap-5 text-xs font-medium">
+            <button
+              type="button"
+              onClick={() => navigate('/register')}
+              className="transition-colors hover:text-foreground"
+            >
+              Register a Print Shop
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/login')}
+              className="transition-colors hover:text-foreground"
+            >
+              Shop Console Login
+            </button>
+            <span className="text-muted-foreground/80">
+              DTLS-encrypted WebRTC · No cloud file storage
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-6 flex flex-col justify-between gap-2 border-t border-border pt-5 text-xs sm:flex-row">
+          <p>&copy; {new Date().getFullYear()} PrintHub</p>
+          <p>Files transfer directly between customer and shop browsers.</p>
         </div>
       </div>
     </footer>
-  )
-}
+  );
+};
 
 export default Footer;

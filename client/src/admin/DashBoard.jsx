@@ -1,6 +1,4 @@
-import React, { useContext, useEffect, useState } from 'react'
-import { AuthContext } from '../context/AuthContext'
-import api from '../services/AxiosSetup'
+import React, { useContext, useEffect, useState } from 'react';
 import {
   XAxis,
   YAxis,
@@ -11,263 +9,317 @@ import {
   Pie,
   Cell,
   AreaChart,
-  Area
-} from 'recharts'
-import {
-  DollarSign,
-  ShoppingBag,
-  Clock,
-  CheckCircle,
-  TrendingUp,
-  Package,
-  Calendar
-} from 'lucide-react'
+  Area,
+} from 'recharts';
+import { Calendar } from 'lucide-react';
+import { AuthContext } from '../context/AuthContext';
+import { useShopSocket } from '../context/ShopSocketContext';
+import api from '../services/AxiosSetup';
+import { calculateStorageUsage } from '../lib/storage/shopStorageManager';
 
-const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6']
+const COLORS = ['#2563eb', '#16a34a', '#64748b', '#475569', '#dc2626'];
+
+const formatBytes = (bytes = 0) => {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+};
 
 const DashBoard = () => {
-  const { user } = useContext(AuthContext)
-  const [loading, setLoading] = useState(true)
+  const { user, shop } = useContext(AuthContext);
+  const { isShopOnline, ordersVersion } = useShopSocket();
+  const [loading, setLoading] = useState(true);
+  const [storageSummary, setStorageSummary] = useState({ shopBytes: 0, shopFileCount: 0 });
   const [stats, setStats] = useState({
     totalRevenue: 0,
     totalOrders: 0,
     pendingOrders: 0,
     completedOrders: 0,
+    todaysOrders: 0,
+    totalCustomers: 0,
     revenueData: [],
-    statusData: []
-  })
+    statusData: [],
+  });
 
   useEffect(() => {
-    const fetchAnalytics = async () => {
+    if (!shop?._id) return;
+
+    const fetchOverview = async () => {
       try {
-        const response = await api.get('/order/all-orders')
-        processData(Array.isArray(response.data) ? response.data : [])
+        const [ordersRes, customersRes, storageStats] = await Promise.all([
+          api.get(`/shops/${shop._id}/orders`),
+          api.get(`/shops/${shop._id}/customers`),
+          calculateStorageUsage(shop._id),
+        ]);
+
+        const orders = Array.isArray(ordersRes.data?.orders) ? ordersRes.data.orders : [];
+        const customers = Array.isArray(customersRes.data?.customers)
+          ? customersRes.data.customers
+          : [];
+
+        setStorageSummary(storageStats);
+
+        const todayKey = new Date().toDateString();
+        const totalOrders = orders.length;
+        const pendingOrders = orders.filter((o) =>
+          ['pending', 'accepted', 'printing'].includes(o.status)
+        ).length;
+        const completedOrders = orders.filter((o) => o.status === 'completed').length;
+        const todaysOrders = orders.filter(
+          (o) => new Date(o.createdAt).toDateString() === todayKey
+        ).length;
+
+        const totalRevenue = orders
+          .filter((o) => o.status === 'completed')
+          .reduce((acc, curr) => acc + (Number(curr.totalAmount) || 0), 0);
+
+        const statusCounts = orders.reduce((acc, order) => {
+          acc[order.status] = (acc[order.status] || 0) + 1;
+          return acc;
+        }, {});
+
+        const statusData = Object.keys(statusCounts).map((status) => ({
+          name: status.charAt(0).toUpperCase() + status.slice(1),
+          value: statusCounts[status],
+        }));
+
+        const sortedOrders = [...orders].sort(
+          (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
+        );
+        const revenueMap = new Map();
+
+        sortedOrders.forEach((order) => {
+          if (order.status === 'completed') {
+            const date = new Date(order.createdAt).toLocaleDateString('en-US', {
+              month: 'short',
+              day: 'numeric',
+            });
+            revenueMap.set(date, (revenueMap.get(date) || 0) + (Number(order.totalAmount) || 0));
+          }
+        });
+
+        setStats({
+          totalRevenue,
+          totalOrders,
+          pendingOrders,
+          completedOrders,
+          todaysOrders,
+          totalCustomers: customers.length,
+          revenueData: Array.from(revenueMap, ([date, amount]) => ({ date, amount })),
+          statusData,
+        });
       } catch (error) {
-        console.error('Error fetching dashboard data:', error)
+        console.error('Error fetching dashboard overview:', error);
       } finally {
-        setLoading(false)
+        setLoading(false);
       }
-    }
+    };
 
-    fetchAnalytics()
-  }, [])
-
-  const processData = (orders) => {
-    const totalOrders = orders.length
-    const pendingOrders = orders.filter((o) => o.status === 'pending').length
-    const completedOrders = orders.filter((o) => o.status === 'completed').length
-
-    const totalRevenue = orders
-      .filter((o) => o.status === 'completed')
-      .reduce((acc, curr) => acc + (Number(curr.totalAmount) || 0), 0)
-
-    const statusCounts = orders.reduce((acc, order) => {
-      acc[order.status] = (acc[order.status] || 0) + 1
-      return acc
-    }, {})
-
-    const statusData = Object.keys(statusCounts).map((status) => ({
-      name: status.charAt(0).toUpperCase() + status.slice(1),
-      value: statusCounts[status]
-    }))
-
-    const sortedOrders = [...orders].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
-    const revenueMap = new Map()
-
-    sortedOrders.forEach((order) => {
-      if (order.status === 'completed') {
-        const date = new Date(order.createdAt).toLocaleDateString('en-US', {
-          month: 'short',
-          day: 'numeric'
-        })
-        revenueMap.set(date, (revenueMap.get(date) || 0) + (Number(order.totalAmount) || 0))
-      }
-    })
-
-    const revenueData = Array.from(revenueMap, ([date, amount]) => ({ date, amount }))
-
-    setStats({
-      totalRevenue,
-      totalOrders,
-      pendingOrders,
-      completedOrders,
-      revenueData,
-      statusData
-    })
-  }
+    fetchOverview();
+  }, [shop?._id, ordersVersion]);
 
   return (
-    <div className='mx-auto w-full max-w-7xl'>
-      <div className='mb-8 flex flex-col items-start justify-between gap-4 md:flex-row md:items-center'>
+    <div className="mx-auto w-full max-w-6xl space-y-6">
+      <div className="flex flex-col items-start justify-between gap-4 border-b border-border pb-4 md:flex-row md:items-center">
         <div>
-          <h1 className='text-2xl font-bold tracking-tight text-slate-900 md:text-3xl'>Dashboard</h1>
-          <p className='mt-1 text-sm text-slate-500 md:text-base'>
-            {`Welcome${user?.name ? `, ${user.name}` : ''}. Overview of your business performance.`}
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+            Counter Overview
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {user?.name || 'Owner'} · {shop?.businessName}
           </p>
         </div>
-        <div className='flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-600 shadow-sm'>
-          <Calendar size={16} className='text-blue-500' />
-          <span className='hidden sm:inline'>
-            {new Date().toLocaleDateString('en-US', {
-              weekday: 'long',
-              year: 'numeric',
-              month: 'long',
-              day: 'numeric'
-            })}
+
+        <div className="flex flex-wrap items-center gap-2.5 text-xs">
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 font-medium ${
+              isShopOnline
+                ? 'border-emerald-600/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                : 'border-rose-600/25 bg-rose-500/10 text-rose-700 dark:text-rose-400'
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                isShopOnline ? 'bg-emerald-600' : 'bg-rose-600'
+              }`}
+            />
+            {isShopOnline ? 'Online (Ready for files)' : 'Offline'}
           </span>
-          <span className='sm:hidden'>
-            {new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+          <span className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-card px-3 py-1 font-mono text-muted-foreground">
+            <Calendar size={12} />
+            {new Date().toLocaleDateString('en-US', {
+              weekday: 'short',
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+            })}
           </span>
         </div>
       </div>
 
       {loading ? (
-        <div className='flex h-96 items-center justify-center'>
-          <div className='h-12 w-12 animate-spin rounded-full border-4 border-blue-600 border-t-transparent' />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {[1, 2, 3, 4, 5, 6].map((n) => (
+            <div key={n} className="h-24 animate-pulse rounded-lg border border-border bg-card" />
+          ))}
         </div>
       ) : (
-        <div className='space-y-6 md:space-y-8'>
-          <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 md:gap-6'>
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <StatCard
-              icon={<DollarSign size={24} />}
-              title='Total Revenue'
-              value={`Rs ${stats.totalRevenue.toLocaleString()}`}
-              colorBg='bg-emerald-100'
-              colorText='text-emerald-600'
-            />
-            <StatCard
-              icon={<ShoppingBag size={24} />}
-              title='Total Orders'
+              title="Total Orders"
               value={stats.totalOrders}
-              colorBg='bg-blue-100'
-              colorText='text-blue-600'
+              subtitle={`${stats.todaysOrders} received today`}
             />
             <StatCard
-              icon={<Clock size={24} />}
-              title='Pending Orders'
+              title="Pending / Active"
               value={stats.pendingOrders}
-              colorBg='bg-amber-100'
-              colorText='text-amber-600'
+              subtitle="Awaiting print or pickup"
             />
             <StatCard
-              icon={<CheckCircle size={24} />}
-              title='Completed Orders'
+              title="Completed Jobs"
               value={stats.completedOrders}
-              colorBg='bg-violet-100'
-              colorText='text-violet-600'
+              subtitle="Ready / delivered"
+            />
+            <StatCard
+              title="Total Customers"
+              value={stats.totalCustomers}
+              subtitle="Saved for this shop"
+            />
+            <StatCard
+              title="Completed Revenue"
+              value={`Rs ${stats.totalRevenue.toLocaleString()}`}
+              subtitle="Finalized completed bills"
+            />
+            <StatCard
+              title="Local Document Storage"
+              value={formatBytes(storageSummary.shopBytes)}
+              subtitle={`${storageSummary.shopFileCount} file(s) saved in this browser`}
             />
           </div>
 
-          <div className='grid grid-cols-1 gap-6 lg:grid-cols-2 md:gap-8'>
-            <div className='rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-shadow duration-300 hover:shadow-md'>
-              <div className='mb-6'>
-                <h3 className='flex items-center gap-2 text-lg font-bold text-slate-800'>
-                  <TrendingUp size={20} className='text-blue-500' />
-                  Revenue Trends
-                </h3>
-                <p className='mt-1 text-sm text-slate-500'>Daily revenue performance</p>
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <div className="flex flex-col justify-between rounded-lg border border-border bg-card p-5">
+              <div className="mb-4 border-b border-border pb-3">
+                <h3 className="text-sm font-semibold">Revenue Trend</h3>
+                <p className="text-xs text-muted-foreground">Daily finalized revenue totals</p>
               </div>
-              <div className='h-72 w-full md:h-80'>
-                <ResponsiveContainer width='100%' height='100%'>
-                  <AreaChart data={stats.revenueData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id='colorRevenue' x1='0' y1='0' x2='0' y2='1'>
-                        <stop offset='5%' stopColor='#3b82f6' stopOpacity={0.1} />
-                        <stop offset='95%' stopColor='#3b82f6' stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray='3 3' vertical={false} stroke='#f1f5f9' />
-                    <XAxis
-                      dataKey='date'
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fill: '#64748b', fontSize: 12 }}
-                      dy={10}
-                      minTickGap={30}
-                    />
-                    <YAxis
-                      axisLine={false}
-                      tickLine={false}
-                      tick={{ fill: '#64748b', fontSize: 12 }}
-                      tickFormatter={(value) => `Rs ${value}`}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#fff',
-                        borderRadius: '12px',
-                        border: 'none',
-                        boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)'
-                      }}
-                      itemStyle={{ color: '#1e293b', fontWeight: 600 }}
-                      formatter={(value) => [`Rs ${value}`, 'Revenue']}
-                    />
-                    <Area
-                      type='monotone'
-                      dataKey='amount'
-                      stroke='#3b82f6'
-                      strokeWidth={3}
-                      fillOpacity={1}
-                      fill='url(#colorRevenue)'
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
+              <div className="h-64 w-full">
+                {stats.revenueData.length === 0 ? (
+                  <div className="flex h-full items-center justify-center rounded-md bg-secondary text-xs text-muted-foreground">
+                    No completed sales data yet
+                  </div>
+                ) : (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                      data={stats.revenueData}
+                      margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#94a3b825" />
+                      <XAxis
+                        dataKey="date"
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: '#71717a', fontSize: 11 }}
+                      />
+                      <YAxis
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: '#71717a', fontSize: 11 }}
+                        tickFormatter={(val) => `Rs ${val}`}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#18181b',
+                          borderRadius: '6px',
+                          border: 'none',
+                          color: '#fff',
+                          fontSize: '12px',
+                        }}
+                        formatter={(value) => [`Rs ${value}`, 'Revenue']}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="amount"
+                        stroke="#2563eb"
+                        strokeWidth={2}
+                        fill="#2563eb"
+                        fillOpacity={0.08}
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                )}
               </div>
             </div>
 
-            <div className='flex flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-shadow duration-300 hover:shadow-md'>
-              <div className='mb-6'>
-                <h3 className='flex items-center gap-2 text-lg font-bold text-slate-800'>
-                  <Package size={20} className='text-purple-500' />
-                  Order Status
-                </h3>
-                <p className='mt-1 text-sm text-slate-500'>Distribution of order statuses</p>
+            <div className="flex flex-col rounded-lg border border-border bg-card p-5">
+              <div className="mb-4 border-b border-border pb-3">
+                <h3 className="text-sm font-semibold">Order Status Breakdown</h3>
+                <p className="text-xs text-muted-foreground">Distribution across print jobs</p>
               </div>
-              <div className='relative min-h-[300px] flex-1'>
-                <ResponsiveContainer width='100%' height='100%'>
-                  <PieChart>
-                    <Pie
-                      data={stats.statusData}
-                      cx='50%'
-                      cy='50%'
-                      innerRadius={60}
-                      outerRadius={80}
-                      paddingAngle={5}
-                      dataKey='value'
-                    >
-                      {stats.statusData.map((entry, index) => (
-                        <Cell key={`${entry.name}-${index}`} fill={COLORS[index % COLORS.length]} strokeWidth={0} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#fff',
-                        borderRadius: '12px',
-                        border: 'none',
-                        boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)'
-                      }}
-                      itemStyle={{ color: '#1e293b' }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className='pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-center'>
-                  <p className='text-3xl font-bold text-slate-800'>{stats.totalOrders}</p>
-                  <p className='text-xs font-medium uppercase tracking-wider text-slate-500'>Total</p>
-                </div>
+              <div className="relative flex min-h-[200px] flex-1 items-center justify-center">
+                {stats.statusData.length === 0 ? (
+                  <div className="flex h-full w-full items-center justify-center rounded-md bg-secondary text-xs text-muted-foreground">
+                    No orders registered yet
+                  </div>
+                ) : (
+                  <>
+                    <ResponsiveContainer width="100%" height={200}>
+                      <PieChart>
+                        <Pie
+                          data={stats.statusData}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={58}
+                          outerRadius={80}
+                          paddingAngle={3}
+                          dataKey="value"
+                        >
+                          {stats.statusData.map((entry, index) => (
+                            <Cell
+                              key={`${entry.name}-${index}`}
+                              fill={COLORS[index % COLORS.length]}
+                              strokeWidth={0}
+                            />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: '#1a1917',
+                            borderRadius: '6px',
+                            border: 'none',
+                            color: '#fff',
+                            fontSize: '12px',
+                          }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                    <div className="pointer-events-none absolute text-center">
+                      <p className="font-mono text-2xl font-semibold leading-none">
+                        {stats.totalOrders}
+                      </p>
+                      <p className="mt-1 text-[10px] uppercase tracking-wider text-muted-foreground">
+                        Jobs
+                      </p>
+                    </div>
+                  </>
+                )}
               </div>
-              <div className='mt-4 grid grid-cols-2 gap-3'>
+
+              <div className="mt-3 grid grid-cols-2 gap-2 border-t border-border pt-3">
                 {stats.statusData.map((entry, index) => (
                   <div
                     key={`${entry.name}-legend`}
-                    className='group flex cursor-default items-center justify-between rounded-lg p-2 text-sm transition-colors hover:bg-slate-50'
+                    className="flex items-center justify-between px-1.5 py-1 text-xs"
                   >
-                    <div className='flex items-center gap-2'>
+                    <div className="flex min-w-0 items-center gap-2">
                       <div
-                        className='h-3 w-3 rounded-full'
+                        className="h-2 w-2 shrink-0 rounded-full"
                         style={{ backgroundColor: COLORS[index % COLORS.length] }}
                       />
-                      <span className='font-medium text-slate-600'>{entry.name}</span>
+                      <span className="truncate text-muted-foreground">{entry.name}</span>
                     </div>
-                    <span className='font-bold text-slate-900'>{entry.value}</span>
+                    <span className="font-mono font-medium">{entry.value}</span>
                   </div>
                 ))}
               </div>
@@ -276,22 +328,15 @@ const DashBoard = () => {
         </div>
       )}
     </div>
-  )
-}
+  );
+};
 
-const StatCard = ({ icon, title, value, colorBg, colorText }) => (
-  <div className='group relative overflow-hidden rounded-2xl border border-slate-100 bg-white p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg'>
-    <div className='relative z-10 flex items-center justify-between'>
-      <div>
-        <p className='mb-1 text-sm font-medium text-slate-500'>{title}</p>
-        <h3 className='text-2xl font-bold text-slate-800 transition-colors group-hover:text-blue-600'>{value}</h3>
-      </div>
-      <div className={`rounded-xl p-3 transition-transform duration-300 group-hover:scale-110 ${colorBg} ${colorText}`}>
-        {icon}
-      </div>
-    </div>
-    <div className={`absolute -bottom-4 -right-4 h-24 w-24 rounded-full opacity-20 transition-transform duration-500 ease-out group-hover:scale-150 ${colorBg}`} />
+const StatCard = ({ title, value, subtitle }) => (
+  <div className="rounded-lg border border-border bg-card p-5">
+    <p className="text-xs font-medium text-muted-foreground">{title}</p>
+    <p className="mt-2 font-mono text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
+    <p className="mt-1 text-xs text-muted-foreground">{subtitle}</p>
   </div>
-)
+);
 
-export default DashBoard
+export default DashBoard;

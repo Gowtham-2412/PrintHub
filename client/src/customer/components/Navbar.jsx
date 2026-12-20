@@ -1,94 +1,211 @@
-import React, { useContext, useState } from 'react'
-import { AuthContext } from '../../context/AuthContext'
-import { LogOut, Menu, UserCircle, X } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import React, { useContext, useState } from 'react';
+import { LogOut, Menu, X, Sun, Moon, LayoutDashboard } from 'lucide-react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { AuthContext } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
+import BrandMark from '../../components/BrandMark';
 
 const Navbar = () => {
-    const { user, logout, loading } = useContext(AuthContext);
-    const navigate = useNavigate();
-    const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const { user, logout, loading } = useContext(AuthContext);
+  const { theme, toggleTheme } = useTheme();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
 
-    const toggleMenu = () => {
-        setIsMenuOpen(!isMenuOpen);
-    };
+  const isHome = location.pathname === '/';
 
-    return (
-        <div className='w-full shadow-md'>
-            <div className='w-[90%] flex justify-between items-center mx-auto h-12 [&_a]:cursor-pointer'>
-                <h1 className='text-2xl font-semibold cursor-pointer' onClick={() => navigate('/')}>Print<span>Hub</span></h1>
-                
-                <div className='hidden md:flex gap-5 items-center text-[#0f172a]'>
-                    {!user ? (
-                        <>
-                            <a className='cursor-pointer hover:bg-[#c6c4c456] p-1.5 rounded-md' onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>Home</a>
-                            <a className='cursor-pointer hover:bg-[#c6c4c456] p-1.5 rounded-md' onClick={() => document.getElementById('services').scrollIntoView({ behavior: 'smooth' })}>Services</a>
-                            <a className='cursor-pointer hover:bg-[#c6c4c456] p-1.5 rounded-md' onClick={() => document.getElementById('contact').scrollIntoView({ behavior: 'smooth' })}>Contact</a>
-                        </>
-                    ) : (
-                        <>
-                            <a className='cursor-pointer hover:bg-[#c6c4c456] p-1.5 rounded-md' onClick={() => navigate('/')}>Home</a>
-                            <a className='cursor-pointer hover:bg-[#c6c4c456] p-1.5 rounded-md' onClick={() => navigate('/cart')}>Cart</a>
-                            <a className='cursor-pointer hover:bg-[#c6c4c456] p-1.5 rounded-md' onClick={() => navigate('/my-orders')}>My Orders</a>
-                        </>
-                    )}
-                </div>
+  const handleScroll = (id) => {
+    if (!isHome) {
+      navigate('/');
+      setTimeout(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+      }, 100);
+    } else {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
 
-                <div className='hidden md:flex gap-2.5 items-center justify-center text-sm text-[#0f172a]'>
-                    {!user ? (
-                        <>
-                            <button disabled={loading} onClick={() => navigate('/register')} className='hover:underline'>Create Account→</button>
-                            <button disabled={loading} onClick={() => navigate('/login')} className='bg-[#2563eb] px-2 py-1.5 rounded-lg text-[#fafafa] hover:bg-[#3458cd] active:bg-[#2a4dc1]'>Login</button>
-                        </>
-                    ) : (
-                        <div className='flex justify-center items-center gap-3'>
-                            <div className='hover:underline cursor-pointer flex justify-center gap-1 text-[#20469f]'>
-                                <UserCircle className='w-6 h-6' />
-                                {`Hello, ${user.name.split(' ')[0]}`}
-                            </div>
-                            <button disabled={loading} onClick={() => logout()}><LogOut className='w-6 h-6' /></button>
-                        </div>
-                    )}
-                </div>
+  return (
+    <header className="sticky top-0 z-50 w-full border-b border-border bg-background">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+        >
+          <BrandMark/>
+        </button>
 
-                <div className='md:hidden flex items-center'>
-                    <button onClick={toggleMenu}>
-                        {isMenuOpen ? <X className='w-6 h-6' /> : <Menu className='w-6 h-6' />}
-                    </button>
-                </div>
+        <nav className="hidden items-center gap-6 md:flex">
+          <button
+            type="button"
+            onClick={() => handleScroll('shops')}
+            className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Print Shops
+          </button>
+          <button
+            type="button"
+            onClick={() => handleScroll('how-it-works')}
+            className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            How it Works
+          </button>
+          <button
+            type="button"
+            onClick={() => handleScroll('privacy')}
+            className="text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            Privacy &amp; Storage
+          </button>
+        </nav>
+
+        <div className="hidden items-center gap-2.5 md:flex">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="rounded-md border border-border bg-card p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            aria-label="Toggle theme"
+          >
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          </button>
+
+          {!user ? (
+            <>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => navigate('/login')}
+                className="rounded-md px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-muted"
+              >
+                Shop Sign In
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => navigate('/register')}
+                className="rounded-md bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:opacity-90"
+              >
+                Register Shop
+              </button>
+            </>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('/admin')}
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:opacity-90"
+              >
+                <LayoutDashboard size={14} /> Shop Console
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={logout}
+                className="rounded-md border border-border bg-card p-1.5 text-muted-foreground transition-colors hover:border-destructive/40 hover:text-destructive"
+                title="Sign out"
+              >
+                <LogOut size={15} />
+              </button>
             </div>
-
-            {isMenuOpen && (
-                <div className='md:hidden bg-white w-full absolute left-0 shadow-md'>
-                    <div className='flex flex-col items-center gap-5 text-[#0f172a] py-5'>
-                        {!user ? (
-                            <>
-                                <a className='cursor-pointer hover:bg-[#c6c4c456] p-1.5 rounded-md' onClick={() => { window.scrollTo({ top: 0, behavior: 'smooth' }); toggleMenu(); }}>Home</a>
-                                <a className='cursor-pointer hover:bg-[#c6c4c456] p-1.5 rounded-md' onClick={() => { document.getElementById('services').scrollIntoView({ behavior: 'smooth' }); toggleMenu(); }}>Services</a>
-                                <a className='cursor-pointer hover:bg-[#c6c4c456] p-1.5 rounded-md' onClick={() => { document.getElementById('contact').scrollIntoView({ behavior: 'smooth' }); toggleMenu(); }}>Contact</a>
-                                <div className='flex flex-col gap-2.5 items-center justify-center text-sm text-[#0f172a]'>
-                                    <button disabled={loading} onClick={() => { navigate('/register'); toggleMenu(); }} className='hover:underline'>Create Account→</button>
-                                    <button disabled={loading} onClick={() => { navigate('/login'); toggleMenu(); }} className='bg-[#2563eb] px-2 py-1.5 rounded-lg text-[#fafafa] hover:bg-[#3458cd] active:bg-[#2a4dc1]'>Login</button>
-                                </div>
-                            </>
-                        ) : (
-                            <>
-                                <a className='cursor-pointer hover:bg-[#c6c4c456] p-1.5 rounded-md' onClick={() => { navigate('/'); toggleMenu(); }}>Home</a>
-                                <a className='cursor-pointer hover:bg-[#c6c4c456] p-1.5 rounded-md' onClick={() => { navigate('/cart'); toggleMenu(); }}>Cart</a>
-                                <a className='cursor-pointer hover:bg-[#c6c4c456] p-1.5 rounded-md' onClick={() => { navigate('/my-orders'); toggleMenu(); }}>My Orders</a>
-                                <div className='flex justify-center items-center gap-3 mt-4'>
-                                    <div className='hover:underline cursor-pointer flex justify-center gap-1 text-[#20469f]'>
-                                        <UserCircle className='w-6 h-6' />
-                                        {`Hello, ${user.name.split(' ')[0]}`}
-                                    </div>
-                                    <button disabled={loading} onClick={() => { logout(); toggleMenu(); }}><LogOut className='w-6 h-6' /></button>
-                                </div>
-                            </>
-                        )}
-                    </div>
-                </div>
-            )}
+          )}
         </div>
-    )
-}
+
+        <div className="flex items-center gap-2 md:hidden">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="rounded-md border border-border bg-card p-1.5 text-muted-foreground"
+            aria-label="Toggle theme"
+          >
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsMenuOpen((p) => !p)}
+            className="rounded-md border border-border bg-card p-1.5 text-foreground"
+            aria-label="Toggle menu"
+          >
+            {isMenuOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
+        </div>
+      </div>
+
+      {isMenuOpen && (
+        <div className="border-t border-border bg-card px-4 py-4 md:hidden space-y-3">
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                handleScroll('shops');
+                setIsMenuOpen(false);
+              }}
+              className="py-1 text-left text-sm font-medium text-foreground"
+            >
+              Print Shops
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                handleScroll('how-it-works');
+                setIsMenuOpen(false);
+              }}
+              className="py-1 text-left text-sm font-medium text-foreground"
+            >
+              How it Works
+            </button>
+          </div>
+          <div className="h-px bg-border" />
+          {!user ? (
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  navigate('/login');
+                  setIsMenuOpen(false);
+                }}
+                className="flex-1 rounded-md border border-border bg-background py-2 text-sm font-medium"
+              >
+                Shop Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  navigate('/register');
+                  setIsMenuOpen(false);
+                }}
+                className="flex-1 rounded-md bg-primary py-2 text-sm font-medium text-primary-foreground"
+              >
+                Register Shop
+              </button>
+            </div>
+          ) : (
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  navigate('/admin');
+                  setIsMenuOpen(false);
+                }}
+                className="flex-1 rounded-md bg-primary py-2 text-sm font-medium text-primary-foreground"
+              >
+                Open Console
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  logout();
+                  setIsMenuOpen(false);
+                }}
+                className="rounded-md border border-destructive/30 px-4 py-2 text-sm font-medium text-destructive"
+              >
+                Sign out
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </header>
+  );
+};
 
 export default Navbar;

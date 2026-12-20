@@ -1,131 +1,237 @@
-import React, { useContext, useState } from 'react'
-import printer from '../../assets/printer.svg'
-import { useNavigate } from 'react-router-dom'
-import { AuthContext } from '../../context/AuthContext'
-import { toast } from 'react-hot-toast'
+import React, { useContext, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { toast } from 'react-hot-toast';
+import { ArrowLeft, Sun, Moon } from 'lucide-react';
+import { AuthContext } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
+import BrandMark from '../../components/BrandMark';
 
 const AuthPage = ({ type }) => {
-  const navigate = useNavigate()
-  const { login, register } = useContext(AuthContext)
+  const navigate = useNavigate();
+  const { login, register } = useContext(AuthContext);
+  const { theme, toggleTheme } = useTheme();
 
-  const [form, setForm] = useState({ name: '', email: '', password: '', phone: '' })
-  const [loading, setLoading] = useState(false)
+  const [form, setForm] = useState({
+    name: '',
+    businessName: '',
+    email: '',
+    password: '',
+    phone: '',
+  });
+  const [loading, setLoading] = useState(false);
 
   const handleChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value })
-  }
+    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+  };
 
   const handleSubmit = async (e) => {
-    e.preventDefault()
-    setLoading(true)
+    e.preventDefault();
+    setLoading(true);
 
     try {
       if (type === 'login') {
-        const response = await login(form.email, form.password)
-        toast.success(`Welcome back, ${response.name}`)
-        navigate('/')
+        const response = await login(form.email, form.password);
+        toast.success(`Welcome back, ${response.user.name}`);
+        navigate('/admin');
       } else {
-        if (!form.name || !form.email || !form.password || !form.phone) {
-          toast.error('Please fill all the fields!')
-          setLoading(false)
-          return
+        if (!form.name.trim() || !form.email.trim() || form.password.length < 8) {
+          toast.error('Please enter your name, email, and a password (min 8 characters)');
+          setLoading(false);
+          return;
         }
 
-        const response = await register(form)
-        toast.success(`Account created for ${response.name}`)
-        navigate('/')
+        const response = await register({
+          name: form.name.trim(),
+          businessName: form.businessName.trim() || undefined,
+          email: form.email.trim(),
+          password: form.password,
+          phone: form.phone.trim(),
+          role: 'shop_owner',
+        });
+        toast.success(`Shop account created for ${response.user.name}`);
+        navigate('/admin');
       }
     } catch (error) {
-      const message = error.response?.data?.message || 'Authentication failed!'
-      toast.error(message)
+      const message = error.response?.data?.message || 'Authentication failed';
+      toast.error(message);
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }
-
-  const inputStyle = 'h-11 sm:w-full w-4/5 rounded-2xl p-3 text-[#475569] shadow placeholder:text-sm focus:outline-none'
+  };
 
   return (
-    <div className='flex min-h-screen items-center justify-center bg-gradient-to-br from-[#688ee0] from-50% to-[#b8c3dd] to-30% p-4 sm:p-6 md:p-8'>
-      <div className='flex w-full max-w-5xl flex-col overflow-hidden rounded-3xl bg-[#ebedefe3] p-3 shadow-lg md:min-h-[75vh] md:flex-row md:rounded-[3rem]'>
-        <div className='flex flex-1'>
-          <form onSubmit={handleSubmit} className='mx-auto flex w-full max-w-md flex-col justify-center items-center gap-4 px-2 py-4 sm:px-4 md:gap-5 md:px-0'>
-            <h1 className='mb-1 text-center text-3xl font-bold text-[#0f172a] sm:text-4xl md:mb-2 md:text-left'>
-              {type === 'login' ? 'Login' : 'Create Account'}
-            </h1>
+    <div className="min-h-screen bg-background text-foreground flex flex-col justify-between p-4 sm:p-6">
+      <div className="mx-auto flex w-full max-w-4xl items-center justify-between">
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft size={14} /> Back to PrintHub
+        </button>
 
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="rounded-md border border-border bg-card p-1.5 text-muted-foreground transition-colors hover:text-foreground"
+          aria-label="Toggle theme"
+        >
+          {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+        </button>
+      </div>
+
+      <div className="mx-auto my-8 grid w-full max-w-4xl overflow-hidden rounded-lg border border-border bg-card md:grid-cols-[1.15fr_0.85fr]">
+        <div className="p-6 sm:p-10">
+          <div className="mb-6 space-y-2">
+            <div className="flex items-center gap-2">
+              <BrandMark size={24} />
+              <span className="text-sm font-semibold text-muted-foreground">Shop Console</span>
+            </div>
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+              {type === 'login' ? 'Sign in to your shop' : 'Register your print shop'}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {type === 'login'
+                ? 'Open your counter queue, QR code, and local document storage.'
+                : 'Set up your public shop link, service rates, and counter QR poster.'}
+            </p>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
             {type === 'register' && (
-              <input
-                type='text'
-                name='name'
-                value={form.name}
-                onChange={handleChange}
-                placeholder='Username'
-                className={inputStyle}
-              />
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                    Your Name *
+                  </label>
+                  <input
+                    type="text"
+                    name="name"
+                    value={form.name}
+                    onChange={handleChange}
+                    placeholder="Ravi Kumar"
+                    required
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:border-primary"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                    Print Shop Name
+                  </label>
+                  <input
+                    type="text"
+                    name="businessName"
+                    value={form.businessName}
+                    onChange={handleChange}
+                    placeholder="Sai Digital Prints"
+                    className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:border-primary"
+                  />
+                </div>
+              </div>
             )}
 
-            <input
-              type='email'
-              name='email'
-              value={form.email}
-              onChange={handleChange}
-              placeholder={type === 'login' ? 'Enter your email here' : 'you@example.com'}
-              className={inputStyle}
-            />
+            <div>
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                Email Address *
+              </label>
+              <input
+                type="email"
+                name="email"
+                value={form.email}
+                onChange={handleChange}
+                placeholder="owner@printshop.com"
+                required
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:border-primary"
+              />
+            </div>
 
-            <input
-              type='password'
-              name='password'
-              value={form.password}
-              onChange={handleChange}
-              placeholder='Password'
-              className={inputStyle}
-            />
+            <div>
+              <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                Password *
+              </label>
+              <input
+                type="password"
+                name="password"
+                value={form.password}
+                onChange={handleChange}
+                placeholder={type === 'register' ? 'Minimum 8 characters' : 'Enter your password'}
+                required
+                className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:border-primary"
+              />
+            </div>
 
             {type === 'register' && (
-              <input
-                type='tel'
-                name='phone'
-                value={form.phone}
-                onChange={handleChange}
-                placeholder='Phone number'
-                className={inputStyle}
-              />
+              <div>
+                <label className="mb-1 block text-xs font-medium text-muted-foreground">
+                  Shop Phone Number
+                </label>
+                <input
+                  type="tel"
+                  name="phone"
+                  value={form.phone}
+                  onChange={handleChange}
+                  placeholder="+91 98765 43210"
+                  className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus:border-primary"
+                />
+              </div>
             )}
 
             <button
-              type='submit'
+              type="submit"
               disabled={loading}
-              className='w-full rounded-xl border border-black bg-[#2563eb] p-2.5 text-[#fafafa] active:bg-[#1a5cea]'
+              className="mt-2 h-10 w-full rounded-md bg-primary text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
             >
-              {type === 'login' ? 'Login→' : 'Create account→'}
+              {loading ? 'Please wait...' : type === 'login' ? 'Sign In' : 'Create Shop Account'}
             </button>
-
-            <p className='text-center md:text-left'>
-              {type === 'login' ? "Don't have an account?" : 'Already existing user?'}{' '}
-              <span
-                className='cursor-pointer text-[#1d55ce] hover:underline'
-                onClick={() => (type === 'login' ? navigate('/register') : navigate('/login'))}
-              >
-                {type === 'login' ? 'Click here' : 'Login here'}
-              </span>
-            </p>
           </form>
-        </div>
 
-        <div className='hidden flex-1 flex-col items-center justify-center rounded-[2.25rem] bg-[#cfdfeee3] p-6 md:flex'>
-          <img src={printer} alt='Printer illustration' className='w-3/4 max-w-xs' />
-          <h2 className='text-center text-lg font-medium tracking-wide text-[#0f172a] lg:text-xl'>
-            Print from your Home
-          </h2>
-          <p className='w-4/5 text-center text-[#475569]'>
-            Place your order from anywhere and get your preferred service
+          <p className="mt-6 text-sm text-muted-foreground">
+            {type === 'login' ? 'New to PrintHub?' : 'Already have a shop account?'}{' '}
+            <button
+              type="button"
+              onClick={() => navigate(type === 'login' ? '/register' : '/login')}
+              className="font-medium text-primary hover:underline"
+            >
+              {type === 'login' ? 'Register your print shop' : 'Sign in'}
+            </button>
           </p>
         </div>
+
+        <aside className="hidden flex-col justify-between border-l border-border bg-secondary p-8 md:flex">
+          <div className="space-y-4">
+            <p className="text-xs font-medium text-muted-foreground">
+              What you get
+            </p>
+            <h2 className="text-xl font-semibold leading-snug">
+              A private print desk for every shop.
+            </h2>
+            <ul className="space-y-3 text-xs leading-relaxed text-muted-foreground">
+              <li className="border-l-2 border-primary/40 pl-3">
+                <strong className="block text-foreground">Permanent Counter QR</strong>
+                Printable PNG &amp; SVG posters pointing to your shop&apos;s public page.
+              </li>
+              <li className="border-l-2 border-primary/40 pl-3">
+                <strong className="block text-foreground">Direct Browser Reception</strong>
+                Accept transfers and save verified files straight to your local browser storage.
+              </li>
+              <li className="border-l-2 border-primary/40 pl-3">
+                <strong className="block text-foreground">Order &amp; Billing Ledger</strong>
+                Track pending jobs, set final print charges, and notify customers live.
+              </li>
+            </ul>
+          </div>
+
+          <p className="text-[11px] text-muted-foreground">
+            Customers never need an account or app to send documents to your shop.
+          </p>
+        </aside>
+      </div>
+
+      <div className="mx-auto w-full max-w-4xl text-center text-xs text-muted-foreground">
+        PrintHub · Direct Peer-to-Peer Print Counter
       </div>
     </div>
-  )
-}
+  );
+};
 
-export default AuthPage
+export default AuthPage;

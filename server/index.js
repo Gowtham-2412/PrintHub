@@ -1,29 +1,27 @@
-import express from 'express'
-import cors from 'cors'
-import dotenv from 'dotenv'
+import http from 'node:http';
+import env from './config/env.js';
 import connectDB from './config/db.js';
-import authRouter from './routes/authRoutes.js'
-import serviceRouter from './routes/serviceRoutes.js'
-import orderRouter from './routes/orderRoutes.js'
+import { createApp } from './app.js';
+import { attachSignallingServer } from './socket/signalling.js';
+import { runRetentionCleanup, startRetentionScheduler } from './services/retentionService.js';
 
-dotenv.config();
+const app = createApp();
+const server = http.createServer(app);
+const io = attachSignallingServer(server);
 
-const app = express();
+app.set('io', io);
 
+const start = async () => {
+  await connectDB();
+  await runRetentionCleanup();
+  startRetentionScheduler();
 
-app.use(cors({
-    origin:[
-        'https://printhub-sigma.vercel.app'
-    ],
-    credentials: true
-}))
-app.use(express.json())
+  server.listen(env.port, () => {
+    console.log(`PrintHub server listening on port ${env.port}`);
+  });
+};
 
-app.use('/api/auth', authRouter)
-app.use('/api/service', serviceRouter)
-app.use('/api/order', orderRouter)
-
-app.listen(process.env.PORT || 5000, async () => {
-    await connectDB();
-    console.log(`Server running on ${process.env.PORT}`)
-})
+start().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
