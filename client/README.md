@@ -11,13 +11,15 @@ React + Vite frontend for the Business System print-service app.
 
 ## Backend Connection
 
-API calls use:
+Production API calls use the same-origin `/api/v1` path. The Vercel configuration proxies `/api/*` to the deployed backend, so refresh cookies remain first-party.
 
-`http://localhost:5000/api`
+Local development uses `VITE_API_BASE_URL` from `client/.env` or defaults to the Vite proxy.
 
 Configured in:
 
 - `src/services/AxiosSetup.jsx`
+- `src/services/apiUrlConfig.js`
+- `vercel.json`
 
 ## Key Routes
 

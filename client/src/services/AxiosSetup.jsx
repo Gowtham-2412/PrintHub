@@ -1,16 +1,17 @@
 import axios from 'axios';
+import { resolveApiUrls } from './apiUrlConfig';
 
 const envBase = import.meta.env.VITE_API_BASE_URL?.trim();
-const defaultDevBase = '/api/v1';
-const defaultProdBase = 'http://localhost:5000/api/v1';
-const rawBase = envBase || (import.meta.env.DEV ? defaultDevBase : defaultProdBase);
+const useCrossOriginApi = import.meta.env.VITE_USE_CROSS_ORIGIN_API === 'true';
+const resolvedUrls = resolveApiUrls({
+  envBase,
+  isDev: import.meta.env.DEV,
+  origin: window.location.origin,
+  useCrossOriginApi,
+});
 
-export const API_BASE_URL = rawBase.endsWith('/api') ? `${rawBase}/v1` : rawBase;
-export const SOCKET_BASE_URL = envBase
-  ? API_BASE_URL.replace(/\/api\/v1\/?$/, '')
-  : import.meta.env.DEV
-    ? window.location.origin
-    : 'http://localhost:5000';
+export const API_BASE_URL = resolvedUrls.apiBaseUrl;
+export const SOCKET_BASE_URL = resolvedUrls.socketBaseUrl;
 
 // Keep short-lived access token strictly in memory — NEVER in localStorage
 let inMemoryAccessToken = null;

@@ -68,9 +68,14 @@ describe('Authentication & Multi-Tenancy Isolation', () => {
     const loginRes = await request(app).post('/api/v1/auth/login').send({
       email: 'owner1@printhub.test',
       password: 'StrongPassword123!',
-    });
+    }).set('x-forwarded-proto', 'https');
     expect(loginRes.status).toBe(200);
     expect(loginRes.body.accessToken).toBeTruthy();
+    expect(
+      loginRes.headers['set-cookie']?.some(
+        (cookie) => cookie.includes('Secure') && cookie.includes('SameSite=None')
+      )
+    ).toBe(true);
 
     // Refresh cookie rotates token
     const cookies = loginRes.headers['set-cookie'];

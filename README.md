@@ -47,6 +47,10 @@ cd server && npm run dev
 cd client && npm run dev
 ```
 
+## Vercel Same-Origin API
+
+The client `vercel.json` proxies `/api/*` to the Render backend. Production API calls use `/api/v1` by default, which keeps the refresh cookie on the frontend origin and prevents reload logout. Set `VITE_USE_CROSS_ORIGIN_API=true` only when intentionally calling the backend URL directly.
+
 ## Backblaze B2 Setup
 
 1. Create a private B2 bucket, for example `printhub-files`.
