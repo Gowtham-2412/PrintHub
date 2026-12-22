@@ -378,6 +378,31 @@ export const attachSignallingServer = (httpServer) => {
     if (actorType === 'customer') {
       socket.join(`transfer:${transferId}`);
 
+      const replayAcceptIfAlreadyAccepted = async () => {
+        const session = await authorizeTransferAccess(socket, transferId);
+        if (!session) return;
+        if (['accepted', 'connecting', 'transferring', 'verifying'].includes(session.status)) {
+          socket.emit('transfer:accept', {
+            transferId: String(session._id),
+            shopId: String(session.shopId),
+          });
+        }
+      };
+
+      // Register the listener before any DB await so a sync emitted immediately
+      // after connect cannot be dropped.
+      socket.on('transfer:sync', async (payload) => {
+        if (!checkSocketRateLimit(socket)) return;
+        const requestedId = payload?.transferId;
+        if (requestedId && String(requestedId) !== String(transferId)) return;
+        await replayAcceptIfAlreadyAccepted();
+      });
+
+      // If the shop owner accepted before this socket connected, the original
+      // `transfer:accept` was emitted into an empty room and lost — replay it.
+      // Fire-and-forget so the shared signalling listeners below register synchronously.
+      void replayAcceptIfAlreadyAccepted();
+
       socket.on('transfer:request', async () => {
         if (!checkSocketRateLimit(socket)) return;
         const session = await authorizeTransferAccess(socket, transferId);

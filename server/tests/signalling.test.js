@@ -159,6 +159,66 @@ describe('Socket.IO Presence & Direct-Only WebRTC Signalling', () => {
     expect(offlineShop.presence.isOnline).toBe(false);
   });
 
+  it('replays transfer:accept to a customer socket that connects after the shop already accepted', async () => {
+    const reg = await request(app).post('/api/v1/auth/register').send({
+      name: 'Race Owner',
+      email: 'race@test.com',
+      password: 'Password123!',
+      role: 'shop_owner',
+      businessName: 'Race Print Hub',
+    });
+    const token = reg.body.accessToken;
+    const shopId = reg.body.user.shop._id;
+
+    const shopSocket = ioClient(baseUrl, {
+      auth: { accessToken: token },
+      transports: ['websocket'],
+    });
+    await new Promise((resolve) => shopSocket.on('connect', resolve));
+    await new Promise((r) => setTimeout(r, 100));
+
+    const transferRes = await request(app)
+      .post(`/api/v1/shops/${shopId}/transfers`)
+      .send({
+        customerSessionId: 'cust-race-123456',
+        customer: { name: 'Customer Two', phone: '9876543210', consentGiven: true },
+        files: [
+          {
+            fileId: 'file-1',
+            originalName: 'doc.pdf',
+            mimeType: 'application/pdf',
+            size: 4096,
+            checksum: 'e'.repeat(64),
+          },
+        ],
+        printDetails: { copies: 1, colorMode: 'bw', paperSize: 'A4', sided: 'single' },
+      });
+    expect(transferRes.status).toBe(201);
+    const { transfer, sessionToken } = transferRes.body;
+
+    // Shop accepts BEFORE the customer socket has connected.
+    shopSocket.emit('transfer:accept', { transferId: transfer._id });
+    await new Promise((r) => setTimeout(r, 150));
+
+    const custSocket = ioClient(baseUrl, {
+      auth: { transferId: transfer._id, transferToken: sessionToken },
+      transports: ['websocket'],
+    });
+
+    const replayed = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('transfer:accept was never replayed')), 3000);
+      custSocket.once('transfer:accept', (payload) => {
+        clearTimeout(timer);
+        resolve(payload);
+      });
+    });
+    expect(replayed.transferId).toBe(transfer._id);
+
+    custSocket.disconnect();
+    shopSocket.disconnect();
+    await new Promise((r) => setTimeout(r, 100));
+  });
+
   it('delivers direct completion message to connected customer order_tracker socket without external redirects', async () => {
     const reg = await request(app).post('/api/v1/auth/register').send({
       name: 'Notify Owner',

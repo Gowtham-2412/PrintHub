@@ -316,6 +316,32 @@ describe('WebRTC Binary Protocol, Direct-Only ICE, & File Validation', () => {
     });
   });
 
+  it('requests a transfer:sync on start so an early shop accept is replayed', async () => {
+    const emitted: Array<{ event: string; payload: unknown }> = [];
+    const channel: SignallingChannel = {
+      emit: (event, payload) => emitted.push({ event, payload }),
+      on: () => {},
+      off: () => {},
+    };
+
+    const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34]);
+    const validated = await validateDocumentFile(new File([pdfBytes], 'sync.pdf', { type: 'application/pdf' }));
+
+    const sender = new WebRTCFileSender({
+      transferId: 'tr-sync-1',
+      files: [validated],
+      signalling: channel,
+      onProgress: () => {},
+    });
+
+    const promise = sender.start();
+    // Cancel right away so the pending start() settles without a real peer.
+    queueMicrotask(() => sender.cancel('done'));
+
+    await promise.catch(() => {});
+    expect(emitted.some((e) => e.event === 'transfer:sync' && (e.payload as { transferId?: string }).transferId === 'tr-sync-1')).toBe(true);
+  });
+
   it('supports clean transfer cancellation', async () => {
     const senderBus = new InMemoryBusSignalling();
     const receiverBus = new InMemoryBusSignalling();

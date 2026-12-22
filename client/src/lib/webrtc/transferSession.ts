@@ -108,6 +108,7 @@ export class WebRTCFileSender {
   private aborted = false;
   private closed = false;
   private streamCompleted = false;
+  private peerStarted = false;
   private pendingIceCandidates: RTCIceCandidateInit[] = [];
   private remoteDescriptionSet = false;
   private failHandler: ((errMessage: string, emitRemote?: boolean) => void) | null = null;
@@ -187,7 +188,8 @@ export class WebRTCFileSender {
       };
 
       const beginPeerConnection = async () => {
-        if (this.aborted || settled) return;
+        if (this.aborted || settled || this.peerStarted) return;
+        this.peerStarted = true;
         this.emitProgress(
           { state: 'connecting', message: 'Establishing direct peer-to-peer connection...' },
           totalBytes
@@ -388,6 +390,10 @@ export class WebRTCFileSender {
         signalling.off('transfer:cancelled', onCancelled);
         signalling.off('transfer:failed', onFailed);
       });
+
+      // Ask the server to replay `transfer:accept` if the shop already accepted
+      // before our listeners were registered (e.g. during socket connect).
+      signalling.emit('transfer:sync', { transferId });
     });
   }
 
