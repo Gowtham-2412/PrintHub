@@ -55,16 +55,17 @@ cd client && npm run dev
 
 ```json
 {
-  "CORSRules": [
+  "corsRules": [
     {
-      "AllowedOrigins": [
+      "corsRuleName": "printhub-s3",
+      "allowedOrigins": [
         "http://localhost:5173",
         "https://printhub-sigma.vercel.app"
       ],
-      "AllowedMethods": ["PUT", "GET", "HEAD"],
-      "AllowedHeaders": ["*"],
-      "ExposeHeaders": ["ETag", "Content-Length"],
-      "MaxAgeSeconds": 3600
+      "allowedOperations": ["s3_put", "s3_get", "s3_head"],
+      "allowedHeaders": ["*"],
+      "exposeHeaders": ["etag", "content-length"],
+      "maxAgeSeconds": 3600
     }
   ]
 }

@@ -72,6 +72,8 @@ export const createB2UploadUrls = async (transferId, files) => {
     });
     const uploadUrl = await getSignedUrl(client, command, {
       expiresIn: env.b2.signedUrlTtlSeconds,
+      signableHeaders: new Set(['host', 'x-amz-meta-sha256']),
+      unhoistableHeaders: new Set(['x-amz-meta-sha256']),
     });
 
     signedUrls.push({
