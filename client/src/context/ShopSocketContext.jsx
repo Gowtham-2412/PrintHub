@@ -125,15 +125,23 @@ export const ShopSocketProvider = ({ children }) => {
 
     return () => {
       if (heartbeatTimer) clearInterval(heartbeatTimer);
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [accessToken, shop?._id]);
+
+  useEffect(
+    () => () => {
       const activeReceivers = receiversRef.current;
       for (const receiver of activeReceivers.values()) {
         receiver.destroy();
       }
       activeReceivers.clear();
-      socket.disconnect();
+      socketRef.current?.disconnect();
       socketRef.current = null;
-    };
-  }, [accessToken, shop?._id]);
+    },
+    []
+  );
 
   const acceptIncomingTransfer = useCallback(
     async (transfer) => {
@@ -256,7 +264,7 @@ export const ShopSocketProvider = ({ children }) => {
               expiresAt: Date.now() + retentionDays * 24 * 60 * 60 * 1000,
             });
 
-            socket.emit('transfer:completed', {
+            socketRef.current?.emit('transfer:completed', {
               transferId,
               orderId: createdOrder._id,
               orderNumber: createdOrder.orderNumber,
@@ -279,7 +287,7 @@ export const ShopSocketProvider = ({ children }) => {
             };
           } catch (err) {
             const msg = err instanceof Error ? err.message : 'Failed to store received files';
-            socket.emit('transfer:failed', { transferId, reason: msg });
+            socketRef.current?.emit('transfer:failed', { transferId, reason: msg });
             setIncomingTransfers((prev) =>
               prev.map((t) =>
                 t.transferId === transferId ? { ...t, status: 'failed', failureReason: msg } : t
