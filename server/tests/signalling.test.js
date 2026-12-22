@@ -130,6 +130,18 @@ describe('Socket.IO Presence & Transfer Signalling', () => {
     expect(transferRes.status).toBe(201);
     const { transfer, sessionToken } = transferRes.body;
 
+    const rejectedBeforeUpload = await request(app)
+      .post(`/api/v1/transfers/${transfer._id}/accept`)
+      .set('Authorization', `Bearer ${token}`)
+      .send();
+    expect(rejectedBeforeUpload.status).toBe(409);
+
+    const uploadedRes = await request(app)
+      .post(`/api/v1/transfers/${transfer._id}/uploaded`)
+      .set('x-transfer-token', sessionToken)
+      .send();
+    expect(uploadedRes.status).toBe(200);
+
     const custSocket = ioClient(baseUrl, {
       auth: { transferId: transfer._id, transferToken: sessionToken },
       transports: ['websocket'],
@@ -186,6 +198,12 @@ describe('Socket.IO Presence & Transfer Signalling', () => {
       });
     expect(transferRes.status).toBe(201);
     const { transfer, sessionToken } = transferRes.body;
+
+    const uploadedRes = await request(app)
+      .post(`/api/v1/transfers/${transfer._id}/uploaded`)
+      .set('x-transfer-token', sessionToken)
+      .send();
+    expect(uploadedRes.status).toBe(200);
 
     // Shop accepts BEFORE the customer socket has connected.
     shopSocket.emit('transfer:accept', { transferId: transfer._id });

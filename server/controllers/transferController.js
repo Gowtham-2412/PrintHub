@@ -235,10 +235,10 @@ export const acceptTransfer = async (req, res) => {
       return res.status(410).json({ error: 'TRANSFER_EXPIRED', message: 'Transfer session has expired' });
     }
 
-    if (!['requested', 'uploaded'].includes(session.status)) {
+    if (session.status !== 'uploaded') {
       return res.status(409).json({
         error: 'INVALID_TRANSFER_STATE',
-        message: `Transfer cannot be accepted in "${session.status}" state`,
+        message: `Transfer cannot be accepted until files are uploaded`,
       });
     }
 

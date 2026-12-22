@@ -16,7 +16,7 @@ const AdminPage = () => {
   const location = useLocation();
   const seenTransferIdsRef = useRef(new Set());
 
-  const pendingRequests = incomingTransfers.filter((t) => t.status === 'requested');
+  const pendingRequests = incomingTransfers.filter((t) => t.status === 'uploaded');
   const isOnIncomingPage = location.pathname.startsWith('/admin/incoming');
 
   useEffect(() => {
@@ -32,7 +32,7 @@ const AdminPage = () => {
                 New print request from {transfer.customerSummary?.name || 'Customer'}
               </p>
               <p className="text-slate-500">
-                {transfer.fileSummary?.length || 0} file(s) awaiting acceptance
+                {transfer.fileSummary?.length || 0} file(s) uploaded and ready
               </p>
             </div>
             {!location.pathname.startsWith('/admin/incoming') && (

@@ -151,7 +151,7 @@ const IncomingOrders = () => {
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {pendingLiveTransfers.map((transfer) => {
               const progress = activeTransferProgress[transfer.transferId];
-              const isRequested = ['requested', 'uploaded'].includes(transfer.status);
+              const isRequested = transfer.status === 'uploaded';
 
               return (
                 <div
@@ -229,6 +229,12 @@ const IncomingOrders = () => {
                         <X size={14} /> Reject
                       </button>
                     </div>
+                  )}
+
+                  {transfer.status === 'requested' && (
+                    <p className="rounded-md border border-border bg-secondary px-3 py-2 text-xs text-muted-foreground">
+                      Waiting for the customer to finish uploading files...
+                    </p>
                   )}
                 </div>
               );
