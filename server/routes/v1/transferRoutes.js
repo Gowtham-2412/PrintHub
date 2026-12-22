@@ -3,7 +3,9 @@ import {
   acceptTransfer,
   cancelTransfer,
   createTransfer,
+  getTransferDownloads,
   getTransfer,
+  markTransferUploaded,
 } from '../../controllers/transferController.js';
 import protect from '../../middleware/authMiddleware.js';
 import { transferLimiter } from '../../middleware/rateLimiters.js';
@@ -16,4 +18,6 @@ shopTransferRouter.get('/:id', getTransfer);
 
 export const transferActionRouter = express.Router();
 transferActionRouter.post('/:id/accept', protect, acceptTransfer);
+transferActionRouter.get('/:id/downloads', protect, getTransferDownloads);
+transferActionRouter.post('/:id/uploaded', markTransferUploaded);
 transferActionRouter.post('/:id/cancel', validateBody(cancelTransferSchema), cancelTransfer);

@@ -228,7 +228,7 @@ const AuthPage = ({ type }) => {
       </div>
 
       <div className="mx-auto w-full max-w-4xl text-center text-xs text-muted-foreground">
-        PrintHub · Direct Peer-to-Peer Print Counter
+        PrintHub · Secure Temporary Document Uploads
       </div>
     </div>
   );

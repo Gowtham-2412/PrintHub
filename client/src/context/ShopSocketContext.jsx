@@ -10,10 +10,8 @@ import {
   saveLocalOrder,
   saveTransferMetadata,
 } from '../lib/storage/shopStorageManager';
-import {
-  createSocketSignallingChannel,
-  WebRTCFileReceiver,
-} from '../lib/webrtc/transferSession';
+import { downloadFileFromB2 } from '../lib/storage/b2Transfer';
+import { computeSha256Hex } from '../lib/validation/fileValidator';
 
 const ShopSocketContext = createContext({
   isSocketConnected: false,
@@ -35,7 +33,6 @@ export const ShopSocketProvider = ({ children }) => {
   const [ordersVersion, setOrdersVersion] = useState(0);
 
   const socketRef = useRef(null);
-  const receiversRef = useRef(new Map());
 
   const bumpOrdersVersion = useCallback(() => {
     setOrdersVersion((v) => v + 1);
@@ -91,14 +88,17 @@ export const ShopSocketProvider = ({ children }) => {
         if (prev.some((t) => t.transferId === payload.transferId)) return prev;
         return [{ ...payload, status: 'requested' }, ...prev];
       });
+
+      socket.on('transfer:uploaded', (payload) => {
+        setIncomingTransfers((prev) =>
+          prev.map((t) =>
+            t.transferId === payload.transferId ? { ...t, status: 'uploaded' } : t
+          )
+        );
+      });
     });
 
     socket.on('transfer:cancelled', (payload) => {
-      const receiver = receiversRef.current.get(payload.transferId);
-      if (receiver) {
-        receiver.destroy();
-        receiversRef.current.delete(payload.transferId);
-      }
       setIncomingTransfers((prev) =>
         prev.map((t) =>
           t.transferId === payload.transferId
@@ -109,11 +109,6 @@ export const ShopSocketProvider = ({ children }) => {
     });
 
     socket.on('transfer:failed', (payload) => {
-      const receiver = receiversRef.current.get(payload.transferId);
-      if (receiver) {
-        receiver.destroy();
-        receiversRef.current.delete(payload.transferId);
-      }
       setIncomingTransfers((prev) =>
         prev.map((t) =>
           t.transferId === payload.transferId
@@ -132,11 +127,6 @@ export const ShopSocketProvider = ({ children }) => {
 
   useEffect(
     () => () => {
-      const activeReceivers = receiversRef.current;
-      for (const receiver of activeReceivers.values()) {
-        receiver.destroy();
-      }
-      activeReceivers.clear();
       socketRef.current?.disconnect();
       socketRef.current = null;
     },
@@ -156,20 +146,62 @@ export const ShopSocketProvider = ({ children }) => {
         prev.map((t) => (t.transferId === transferId ? { ...t, status: 'connecting' } : t))
       );
 
-      const signalling = createSocketSignallingChannel(socket);
-      const receiver = new WebRTCFileReceiver({
-        transferId,
-        signalling,
-        onProgress: (progress) => {
-          setActiveTransferProgress((prev) => ({ ...prev, [transferId]: progress }));
-        },
-        onFilesVerified: async (receivedFiles, customerPayload) => {
-          try {
+      try {
+        await api.post(`/transfers/${transferId}/accept`);
+        const { data: downloadData } = await api.get(`/transfers/${transferId}/downloads`);
+        const downloadUrls = Array.isArray(downloadData?.downloadUrls)
+          ? downloadData.downloadUrls
+          : [];
+        const downloadByFileId = new Map(
+          downloadUrls.map((item) => [item.fileId, item])
+        );
+
             const retentionDays = shop.settings?.documentRetentionDays || 7;
             const tempOrderId = `pending_${transferId}`;
             const filesMeta = [];
+            const receivedFiles = [];
 
-            for (const file of receivedFiles) {
+        for (let index = 0; index < (transfer.fileSummary || []).length; index += 1) {
+          const file = transfer.fileSummary[index];
+          const downloadDescriptor = downloadByFileId.get(file.fileId);
+          if (!downloadDescriptor) {
+            throw new Error(`Download URL missing for ${file.originalName}`);
+          }
+
+          setActiveTransferProgress((prev) => ({
+            ...prev,
+            [transferId]: {
+              state: 'transferring',
+              bytesTransferred: 0,
+              totalBytes: file.size,
+              percent: 0,
+              currentFileIndex: index + 1,
+              totalFiles: transfer.fileSummary.length,
+              currentFileName: file.originalName,
+              message: `Downloading ${file.originalName}...`,
+            },
+          }));
+
+          const blob = await downloadFileFromB2(downloadDescriptor, (percent) => {
+            setActiveTransferProgress((prev) => ({
+              ...prev,
+              [transferId]: {
+                state: 'transferring',
+                bytesTransferred: Math.round((file.size * percent) / 100),
+                totalBytes: file.size,
+                percent,
+                currentFileIndex: index + 1,
+                totalFiles: transfer.fileSummary.length,
+                currentFileName: file.originalName,
+                message: `Downloading ${file.originalName}...`,
+              },
+            }));
+          });
+          const checksum = await computeSha256Hex(blob);
+          if (checksum !== file.checksum) {
+            throw new Error(`Checksum mismatch for ${file.originalName}`);
+          }
+
               const localStorageKey = `${transferId}:${file.fileId}`;
               await saveDocument({
                 localStorageKey,
@@ -181,9 +213,17 @@ export const ShopSocketProvider = ({ children }) => {
                 mimeType: file.mimeType,
                 size: file.size,
                 checksum: file.checksum,
-                blob: file.blob,
+                blob,
                 retentionDays,
               });
+          receivedFiles.push({
+            fileId: file.fileId,
+            originalName: file.originalName,
+            mimeType: file.mimeType,
+            size: file.size,
+            checksum,
+            blob,
+          });
               filesMeta.push({
                 fileId: file.fileId,
                 originalName: file.originalName,
@@ -193,14 +233,14 @@ export const ShopSocketProvider = ({ children }) => {
                 localStorageKey,
                 verified: true,
               });
-            }
+        }
 
             const customerData = {
-              name: customerPayload?.name || transfer.customerSummary?.name || 'Walk-in Customer',
-              phone: customerPayload?.phone || '0000000000',
-              email: customerPayload?.email || '',
+              name: transfer.customerSummary?.name || 'Walk-in Customer',
+              phone: '0000000000',
+              email: '',
               consent: {
-                given: Boolean(customerPayload?.consentGiven ?? true),
+                given: true,
                 consentedAt: new Date().toISOString(),
                 policyVersion: 'v1',
               },
@@ -280,12 +320,7 @@ export const ShopSocketProvider = ({ children }) => {
             );
             bumpOrdersVersion();
             toast.success(`Order ${createdOrder.orderNumber} received & verified locally!`);
-            return {
-              orderId: createdOrder._id,
-              orderNumber: createdOrder.orderNumber,
-              trackingToken: data.trackingToken || '',
-            };
-          } catch (err) {
+      } catch (err) {
             const msg = err instanceof Error ? err.message : 'Failed to store received files';
             socketRef.current?.emit('transfer:failed', { transferId, reason: msg });
             setIncomingTransfers((prev) =>
@@ -294,37 +329,13 @@ export const ShopSocketProvider = ({ children }) => {
               )
             );
             toast.error(msg);
-          } finally {
-            receiversRef.current.delete(transferId);
-          }
-        },
-        onError: (err) => {
-          setIncomingTransfers((prev) =>
-            prev.map((t) =>
-              t.transferId === transferId
-                ? { ...t, status: 'failed', failureReason: err.message }
-                : t
-            )
-          );
-          receiversRef.current.delete(transferId);
-          toast.error(err.message);
-        },
-      });
-
-      receiversRef.current.set(transferId, receiver);
-      receiver.start();
-      socket.emit('transfer:accept', { transferId });
+      }
     },
     [bumpOrdersVersion, shop]
   );
 
   const rejectIncomingTransfer = useCallback(async (transferId, reason = 'Declined by shop') => {
     const socket = socketRef.current;
-    const receiver = receiversRef.current.get(transferId);
-    if (receiver) {
-      receiver.destroy();
-      receiversRef.current.delete(transferId);
-    }
     if (socket) {
       socket.emit('transfer:reject', { transferId, reason });
     }

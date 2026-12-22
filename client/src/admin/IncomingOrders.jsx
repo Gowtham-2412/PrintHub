@@ -105,7 +105,7 @@ const IncomingOrders = () => {
   };
 
   const pendingLiveTransfers = incomingTransfers.filter((t) =>
-    ['requested', 'connecting', 'transferring', 'verifying'].includes(t.status)
+    ['requested', 'uploaded', 'connecting', 'transferring', 'verifying'].includes(t.status)
   );
 
   return (
@@ -116,7 +116,7 @@ const IncomingOrders = () => {
             Incoming Orders
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Accept peer-to-peer document transfers and process active print jobs.
+            Accept secure document uploads and process active print jobs.
           </p>
         </div>
         <span
@@ -135,7 +135,7 @@ const IncomingOrders = () => {
         </span>
       </div>
 
-      {/* Live WebRTC Transfer Queue */}
+      {/* Live Secure Upload Queue */}
       <div className="space-y-3">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
           Live Transfer Requests ({pendingLiveTransfers.length})
@@ -151,7 +151,7 @@ const IncomingOrders = () => {
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {pendingLiveTransfers.map((transfer) => {
               const progress = activeTransferProgress[transfer.transferId];
-              const isRequested = transfer.status === 'requested';
+              const isRequested = ['requested', 'uploaded'].includes(transfer.status);
 
               return (
                 <div

@@ -66,7 +66,7 @@ const HomePage = () => {
               </h1>
 
               <p className="max-w-xl text-base leading-relaxed text-muted-foreground">
-                Scan a shop&apos;s counter QR code or pick a shop below. Your PDFs, Office documents, and images stream directly from your browser to the shop&apos;s desk over an encrypted peer-to-peer connection.
+                Scan a shop&apos;s counter QR code or pick a shop below. Your PDFs, Office documents, and images upload securely to temporary cloud storage, then download to the shop&apos;s desk.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-1">

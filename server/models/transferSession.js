@@ -7,6 +7,8 @@ const transferFileSummarySchema = new mongoose.Schema(
     mimeType: { type: String, required: true, trim: true, maxlength: 120 },
     size: { type: Number, required: true, min: 0 },
     checksum: { type: String, default: '', trim: true, maxlength: 128 },
+    objectKey: { type: String, default: '', trim: true, maxlength: 500 },
+    uploadedAt: { type: Date, default: null },
   },
   { _id: false }
 );
@@ -52,6 +54,7 @@ const transferSessionSchema = new mongoose.Schema(
       enum: [
         'requested',
         'accepted',
+        'uploaded',
         'rejected',
         'connecting',
         'transferring',
@@ -67,6 +70,23 @@ const transferSessionSchema = new mongoose.Schema(
       type: String,
       default: '',
       maxlength: 300,
+    },
+    completedOrderId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Order',
+      default: null,
+    },
+    completedOrderNumber: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 40,
+    },
+    completedTrackingToken: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: 120,
     },
     negotiationExpiresAt: {
       type: Date,

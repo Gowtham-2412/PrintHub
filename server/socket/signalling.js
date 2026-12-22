@@ -10,24 +10,6 @@ import TransferSession from '../models/transferSession.js';
 import { hashToken } from '../utils/crypto.js';
 import { recordAudit } from '../utils/audit.js';
 
-const sdpSchema = z.object({
-  transferId: z.string().trim().min(1),
-  sdp: z.object({
-    type: z.enum(['offer', 'answer']),
-    sdp: z.string().min(1).max(65536),
-  }),
-});
-
-const iceCandidateSchema = z.object({
-  transferId: z.string().trim().min(1),
-  candidate: z.object({
-    candidate: z.string().max(4096),
-    sdpMid: z.string().nullable().optional(),
-    sdpMLineIndex: z.number().int().nullable().optional(),
-    usernameFragment: z.string().nullable().optional(),
-  }),
-});
-
 const transferStatusEventSchema = z.object({
   transferId: z.string().trim().min(1),
   reason: z.string().trim().max(300).optional(),
@@ -35,8 +17,6 @@ const transferStatusEventSchema = z.object({
   orderNumber: z.string().trim().max(60).optional(),
   trackingToken: z.string().trim().max(120).optional(),
 });
-
-const isRelayCandidateString = (candidateStr = '') => /\btyp\s+relay\b/i.test(candidateStr);
 
 export const attachSignallingServer = (httpServer) => {
   const io = new Server(httpServer, {
@@ -286,7 +266,7 @@ export const attachSignallingServer = (httpServer) => {
           });
           return;
         }
-        if (session.status !== 'requested' && session.status !== 'accepted') return;
+        if (!['requested', 'uploaded', 'accepted'].includes(session.status)) return;
 
         session.status = 'accepted';
         await session.save();
@@ -343,6 +323,9 @@ export const attachSignallingServer = (httpServer) => {
         if (!session) return;
 
         session.status = 'completed';
+        session.completedOrderId = parsed.data.orderId || null;
+        session.completedOrderNumber = parsed.data.orderNumber || '';
+        session.completedTrackingToken = parsed.data.trackingToken || '';
         await session.save();
 
         io.to(`transfer:${session._id}`).emit('transfer:completed', {
@@ -378,7 +361,7 @@ export const attachSignallingServer = (httpServer) => {
     if (actorType === 'customer') {
       socket.join(`transfer:${transferId}`);
 
-      const replayAcceptIfAlreadyAccepted = async () => {
+      const replayCurrentStatus = async () => {
         const session = await authorizeTransferAccess(socket, transferId);
         if (!session) return;
         if (['accepted', 'connecting', 'transferring', 'verifying'].includes(session.status)) {
@@ -386,22 +369,27 @@ export const attachSignallingServer = (httpServer) => {
             transferId: String(session._id),
             shopId: String(session.shopId),
           });
+        } else if (session.status === 'completed') {
+          socket.emit('transfer:completed', {
+            transferId: String(session._id),
+            orderId: String(session.completedOrderId || ''),
+            orderNumber: session.completedOrderNumber,
+            trackingToken: session.completedTrackingToken,
+          });
         }
       };
-
-      // Register the listener before any DB await so a sync emitted immediately
-      // after connect cannot be dropped.
-      socket.on('transfer:sync', async (payload) => {
-        if (!checkSocketRateLimit(socket)) return;
-        const requestedId = payload?.transferId;
-        if (requestedId && String(requestedId) !== String(transferId)) return;
-        await replayAcceptIfAlreadyAccepted();
-      });
 
       // If the shop owner accepted before this socket connected, the original
       // `transfer:accept` was emitted into an empty room and lost — replay it.
       // Fire-and-forget so the shared signalling listeners below register synchronously.
-      void replayAcceptIfAlreadyAccepted();
+      void replayCurrentStatus();
+
+      socket.on('transfer:sync', async (payload) => {
+        if (!checkSocketRateLimit(socket)) return;
+        const requestedId = payload?.transferId;
+        if (requestedId && String(requestedId) !== String(transferId)) return;
+        await replayCurrentStatus();
+      });
 
       socket.on('transfer:request', async () => {
         if (!checkSocketRateLimit(socket)) return;
@@ -422,78 +410,6 @@ export const attachSignallingServer = (httpServer) => {
       });
     }
 
-    // Shared peer-to-peer signalling events (validated against session & authorization)
-    socket.on('webrtc:offer', async (payload) => {
-      if (!checkSocketRateLimit(socket)) return;
-      const parsed = sdpSchema.safeParse(payload);
-      if (!parsed.success || parsed.data.sdp.type !== 'offer') return;
-
-      const session = await authorizeTransferAccess(socket, parsed.data.transferId);
-      if (!session || new Date() > session.negotiationExpiresAt) return;
-      if (!['accepted', 'connecting'].includes(session.status)) return;
-
-      session.status = 'connecting';
-      await session.save();
-
-      socket.join(`transfer:${session._id}`);
-      socket.to(`transfer:${session._id}`).emit('webrtc:offer', {
-        transferId: String(session._id),
-        sdp: parsed.data.sdp,
-      });
-    });
-
-    socket.on('webrtc:answer', async (payload) => {
-      if (!checkSocketRateLimit(socket)) return;
-      const parsed = sdpSchema.safeParse(payload);
-      if (!parsed.success || parsed.data.sdp.type !== 'answer') return;
-
-      const session = await authorizeTransferAccess(socket, parsed.data.transferId);
-      if (!session || new Date() > session.negotiationExpiresAt) return;
-
-      socket.join(`transfer:${session._id}`);
-      socket.to(`transfer:${session._id}`).emit('webrtc:answer', {
-        transferId: String(session._id),
-        sdp: parsed.data.sdp,
-      });
-    });
-
-    socket.on('webrtc:ice-candidate', async (payload) => {
-      if (!checkSocketRateLimit(socket)) return;
-      const parsed = iceCandidateSchema.safeParse(payload);
-      if (!parsed.success) return;
-
-      // Direct-only enforcement: drop relay ICE candidates
-      if (isRelayCandidateString(parsed.data.candidate.candidate)) {
-        return;
-      }
-
-      const session = await authorizeTransferAccess(socket, parsed.data.transferId);
-      if (!session || new Date() > session.negotiationExpiresAt) return;
-
-      socket.join(`transfer:${session._id}`);
-      socket.to(`transfer:${session._id}`).emit('webrtc:ice-candidate', {
-        transferId: String(session._id),
-        candidate: parsed.data.candidate,
-      });
-    });
-
-    socket.on('transfer:ready', async (payload) => {
-      if (!checkSocketRateLimit(socket)) return;
-      const parsed = transferStatusEventSchema.safeParse(payload);
-      if (!parsed.success) return;
-
-      const session = await authorizeTransferAccess(socket, parsed.data.transferId);
-      if (!session) return;
-
-      if (session.status !== 'completed') {
-        session.status = 'transferring';
-        await session.save();
-      }
-      socket.to(`transfer:${session._id}`).emit('transfer:ready', {
-        transferId: String(session._id),
-      });
-    });
-
     socket.on('transfer:failed', async (payload) => {
       if (!checkSocketRateLimit(socket)) return;
       const parsed = transferStatusEventSchema.safeParse(payload);
@@ -503,7 +419,7 @@ export const attachSignallingServer = (httpServer) => {
       if (!session || session.status === 'completed') return;
 
       session.status = 'failed';
-      session.failureReason = parsed.data.reason || 'Direct WebRTC connection failed';
+      session.failureReason = parsed.data.reason || 'Cloud file transfer failed';
       await session.save();
 
       io.to(`transfer:${session._id}`).emit('transfer:failed', {

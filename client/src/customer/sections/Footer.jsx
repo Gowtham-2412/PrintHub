@@ -39,7 +39,7 @@ const Footer = () => {
               Shop Console Login
             </button>
             <span className="text-muted-foreground/80">
-              DTLS-encrypted WebRTC · No cloud file storage
+              Temporary encrypted cloud storage · Automatic expiry
             </span>
           </div>
         </div>

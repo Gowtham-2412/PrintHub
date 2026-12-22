@@ -31,10 +31,7 @@ import {
   setPassportEnabled,
 } from '../../lib/storage/customerPassport';
 import { validateDocumentFile } from '../../lib/validation/fileValidator';
-import {
-  createSocketSignallingChannel,
-  WebRTCFileSender,
-} from '../../lib/webrtc/transferSession';
+import { uploadFileToB2 } from '../../lib/storage/b2Transfer';
 
 const formatBytes = (bytes = 0) => {
   if (bytes < 1024) return `${bytes} B`;
@@ -44,12 +41,12 @@ const formatBytes = (bytes = 0) => {
 
 const STATE_LABELS = {
   waiting_for_shop: 'Waiting for shop to accept...',
-  connecting: 'Connecting directly to the shop...',
-  connected: 'Direct connection open',
-  transferring: 'Sending documents directly...',
-  verifying: 'Verifying received files...',
-  completed: 'Documents received and verified by shop',
-  failed: 'Direct connection failed',
+  connecting: 'Uploading documents securely...',
+  connected: 'Shop accepted the upload',
+  transferring: 'Uploading documents securely...',
+  verifying: 'Verifying uploaded files...',
+  completed: 'Documents uploaded and verified by shop',
+  failed: 'Secure upload failed',
   cancelled: 'Transfer cancelled',
 };
 
@@ -86,7 +83,11 @@ const PublicShopPage = () => {
   const [transferError, setTransferError] = useState('');
   const [isTransferring, setIsTransferring] = useState(false);
 
-  const senderRef = useRef(null);
+  const transferIdRef = useRef(null);
+  const transferTokenRef = useRef(null);
+  const cancelRejectRef = useRef(null);
+  const uploadAbortRef = useRef(null);
+  const cancelledByUserRef = useRef(false);
   const transferSocketRef = useRef(null);
   const orderTrackerRef = useRef(null);
   const lastSeenSentAtRef = useRef(null);
@@ -321,7 +322,7 @@ const PublicShopPage = () => {
 
   useEffect(() => {
     return () => {
-      senderRef.current?.destroy();
+      uploadAbortRef.current?.abort();
       transferSocketRef.current?.disconnect();
     };
   }, []);
@@ -381,7 +382,6 @@ const PublicShopPage = () => {
 
   const canSubmit =
     Boolean(shop?.isActive) &&
-    Boolean(shop?.isOnline) &&
     Boolean(shop?.settings?.acceptOrders) &&
     selectedFiles.length > 0 &&
     customer.name.trim().length > 0 &&
@@ -389,7 +389,7 @@ const PublicShopPage = () => {
     consentGiven &&
     !isTransferring;
 
-  const startDirectTransfer = async () => {
+  const startTransfer = async () => {
     if (!canSubmit) {
       if (!consentGiven) {
         toast.error('Please confirm explicit consent before sharing your information.');
@@ -400,6 +400,7 @@ const PublicShopPage = () => {
     }
 
     setTransferError('');
+    cancelledByUserRef.current = false;
     setCompletedOrderNumber('');
     setIsTransferring(true);
     setTransferProgress({
@@ -410,7 +411,7 @@ const PublicShopPage = () => {
       currentFileIndex: 0,
       totalFiles: selectedFiles.length,
       currentFileName: selectedFiles[0]?.originalName || '',
-      message: 'Requesting direct transfer session...',
+      message: 'Requesting secure upload session...',
     });
 
     try {
@@ -450,6 +451,65 @@ const PublicShopPage = () => {
 
       const transferId = data.transfer._id;
       const transferToken = data.sessionToken;
+      transferIdRef.current = transferId;
+      transferTokenRef.current = transferToken;
+      uploadAbortRef.current = new AbortController();
+
+      const uploadUrls = Array.isArray(data.uploadUrls) ? data.uploadUrls : [];
+      let uploadedBytes = 0;
+      for (const file of selectedFiles) {
+        const signedUpload = uploadUrls.find((item) => item.fileId === file.fileId);
+        if (!signedUpload) {
+          throw new Error(`Upload URL missing for ${file.originalName}`);
+        }
+
+        setTransferProgress({
+          state: 'transferring',
+          bytesTransferred: uploadedBytes,
+          totalBytes: totalSizeBytes,
+          percent:
+            totalSizeBytes > 0 ? Math.round((uploadedBytes / totalSizeBytes) * 100) : 0,
+          currentFileIndex: selectedFiles.indexOf(file) + 1,
+          totalFiles: selectedFiles.length,
+          currentFileName: file.originalName,
+          message: `Uploading ${file.originalName}...`,
+        });
+
+        await uploadFileToB2(signedUpload, file.file, (filePercent) => {
+          const currentBytes = uploadedBytes + (file.size * filePercent) / 100;
+          setTransferProgress({
+            state: 'transferring',
+            bytesTransferred: Math.round(currentBytes),
+            totalBytes: totalSizeBytes,
+            percent:
+              totalSizeBytes > 0
+                ? Math.min(99, Math.round((currentBytes / totalSizeBytes) * 100))
+                : 0,
+            currentFileIndex: selectedFiles.indexOf(file) + 1,
+            totalFiles: selectedFiles.length,
+            currentFileName: file.originalName,
+            message: `Uploading ${file.originalName}...`,
+          });
+        }, uploadAbortRef.current?.signal);
+        uploadedBytes += file.size;
+      }
+
+      setTransferProgress({
+        state: 'verifying',
+        bytesTransferred: totalSizeBytes,
+        totalBytes: totalSizeBytes,
+        percent: 99,
+        currentFileIndex: selectedFiles.length,
+        totalFiles: selectedFiles.length,
+        currentFileName: '',
+        message: 'Verifying uploaded files...',
+      });
+
+      await api.post(
+        `/transfers/${transferId}/uploaded`,
+        {},
+        { headers: { 'x-transfer-token': transferToken } }
+      );
 
       const socket = io(SOCKET_BASE_URL, {
         auth: { transferId, transferToken },
@@ -469,42 +529,50 @@ const PublicShopPage = () => {
         });
       });
 
-      socket.on('transfer:completed', (payload) => {
-        if (payload?.orderNumber) {
-          setCompletedOrderNumber(payload.orderNumber);
-        }
-        if (payload?.orderId && payload?.orderNumber && payload?.trackingToken) {
-          const nextTracked = {
-            orderId: payload.orderId,
-            orderNumber: payload.orderNumber,
-            trackingToken: payload.trackingToken,
-            status: 'pending',
-            completionNotification: null,
-            messages: [],
-          };
-          setTrackedOrder(nextTracked);
-          saveTrackedOrderLocally(nextTracked);
-        }
+      setTransferProgress({
+        state: 'waiting_for_shop',
+        bytesTransferred: totalSizeBytes,
+        totalBytes: totalSizeBytes,
+        percent: 100,
+        currentFileIndex: selectedFiles.length,
+        totalFiles: selectedFiles.length,
+        currentFileName: '',
+        message: 'Upload complete. Waiting for the shop to accept...',
       });
 
-      const signalling = createSocketSignallingChannel(socket);
-      const sender = new WebRTCFileSender({
-        transferId,
-        files: selectedFiles,
-        customer: {
-          name: customer.name.trim(),
-          phone: customer.phone.trim(),
-          email: customer.email.trim(),
-          consentGiven: true,
-        },
-        signalling,
-        onProgress: (progress) => {
-          setTransferProgress(progress);
-        },
+      const orderInfo = await new Promise((resolve, reject) => {
+        cancelRejectRef.current = reject;
+        const timer = setTimeout(
+          () => reject(new Error('Shop transfer completion timed out')),
+          15 * 60 * 1000
+        );
+        socket.once('transfer:accept', () => {
+          setTransferProgress({
+            state: 'connected',
+            bytesTransferred: totalSizeBytes,
+            totalBytes: totalSizeBytes,
+            percent: 100,
+            currentFileIndex: selectedFiles.length,
+            totalFiles: selectedFiles.length,
+            currentFileName: '',
+            message: 'Shop accepted. Preparing your print order...',
+          });
+        });
+        socket.once('transfer:completed', (payload) => {
+          clearTimeout(timer);
+          resolve(payload);
+        });
+        socket.once('transfer:failed', (payload) => {
+          clearTimeout(timer);
+          reject(new Error(payload?.reason || 'Transfer failed'));
+        });
+        socket.once('transfer:cancelled', (payload) => {
+          clearTimeout(timer);
+          reject(new Error(payload?.reason || 'Transfer cancelled'));
+        });
+        socket.emit('transfer:sync', { transferId });
       });
-      senderRef.current = sender;
 
-      const orderInfo = await sender.start();
       if (orderInfo?.orderNumber) {
         setCompletedOrderNumber(orderInfo.orderNumber);
       }
@@ -521,20 +589,25 @@ const PublicShopPage = () => {
         saveTrackedOrderLocally(nextTracked);
       }
       setTransferError('');
-      toast.success('Documents delivered directly to the shop');
+      toast.success('Documents uploaded and delivered to the shop');
       setSelectedFiles([]);
       setTimeout(() => {
         orderTrackerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }, 150);
     } catch (err) {
+      if (cancelledByUserRef.current) return;
       const msg =
         err?.response?.data?.message ||
-        (err instanceof Error ? err.message : 'Direct transfer failed');
+        (err instanceof Error ? err.message : 'Secure upload failed');
       setTransferError(msg);
       toast.error(msg);
     } finally {
       setIsTransferring(false);
-      senderRef.current = null;
+      transferIdRef.current = null;
+      transferTokenRef.current = null;
+      cancelRejectRef.current = null;
+      uploadAbortRef.current = null;
+      cancelledByUserRef.current = false;
       if (transferSocketRef.current) {
         transferSocketRef.current.disconnect();
         transferSocketRef.current = null;
@@ -543,7 +616,20 @@ const PublicShopPage = () => {
   };
 
   const handleCancelTransfer = () => {
-    senderRef.current?.cancel('Cancelled by customer');
+    cancelledByUserRef.current = true;
+    const transferId = transferIdRef.current;
+    if (transferId) {
+      api
+        .post(
+          `/transfers/${transferId}/cancel`,
+          { reason: 'Cancelled by customer' },
+          { headers: { 'x-transfer-token': transferTokenRef.current } }
+        )
+        .catch(() => {});
+    }
+    transferSocketRef.current?.disconnect();
+    uploadAbortRef.current?.abort();
+    cancelRejectRef.current?.(new Error('Transfer cancelled by customer'));
     setIsTransferring(false);
   };
 
@@ -680,7 +766,7 @@ const PublicShopPage = () => {
                   ? 'This shop is currently inactive.'
                   : !shop.settings?.acceptOrders
                     ? 'This shop has temporarily paused new print orders.'
-                    : 'The shop counter dashboard is currently offline. Direct transfer requires the shop owner to be online.'}
+                    : 'The shop counter dashboard is currently offline. You can upload now; the shop will process the files when it returns.'}
               </p>
             </div>
           )}
@@ -1084,20 +1170,20 @@ const PublicShopPage = () => {
             <div className="flex items-start gap-2.5">
               <AlertTriangle size={16} className="mt-0.5 shrink-0" />
               <div className="space-y-1">
-                <p className="font-semibold">Direct Connection Error</p>
+                <p className="font-semibold">Secure Upload Error</p>
                 <p className="leading-relaxed">{transferError}</p>
                 <p className="opacity-90">
-                  PrintHub sends files directly between devices and never uploads them to cloud servers. If your mobile data or office network blocks direct connections, try switching to the shop&apos;s Wi-Fi and retry.
+                  Files are uploaded to temporary encrypted cloud storage and automatically deleted after 7 days. Retry if the upload was interrupted.
                 </p>
               </div>
             </div>
             <button
               type="button"
-              onClick={startDirectTransfer}
+              onClick={startTransfer}
               disabled={!canSubmit}
               className="inline-flex items-center gap-1.5 rounded-md bg-destructive px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50"
             >
-              <RefreshCw size={13} /> Retry Direct Transfer
+              <RefreshCw size={13} /> Retry Secure Upload
             </button>
           </section>
         )}
@@ -1106,19 +1192,19 @@ const PublicShopPage = () => {
         <div className="space-y-2">
           <button
             type="button"
-            onClick={startDirectTransfer}
+            onClick={startTransfer}
             disabled={!canSubmit}
             className="flex w-full items-center justify-center gap-2 rounded-md bg-primary px-5 py-3 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
           >
             <Send size={16} />
             {isTransferring
-              ? 'Transferring Directly...'
-              : `Send ${selectedFiles.length || ''} Document${selectedFiles.length === 1 ? '' : 's'} Directly`}
+              ? 'Uploading Securely...'
+              : `Upload ${selectedFiles.length || ''} Document${selectedFiles.length === 1 ? '' : 's'} Securely`}
           </button>
 
           <p className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
             <ShieldCheck size={13} className="text-emerald-600" />
-            Encrypted direct transfer · No cloud file storage
+            Temporary encrypted cloud upload · Automatically deleted after 7 days
           </p>
         </div>
       </main>

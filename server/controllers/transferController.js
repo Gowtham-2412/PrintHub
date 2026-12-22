@@ -5,8 +5,12 @@ import User from '../models/user.js';
 import TransferSession from '../models/transferSession.js';
 import env from '../config/env.js';
 import { computeExpiresAt, generateOpaqueToken, hashToken, maskPhone } from '../utils/crypto.js';
-import { computeIsShopOnline } from './shopController.js';
 import { recordAudit } from '../utils/audit.js';
+import {
+  createB2DownloadUrls,
+  createB2UploadUrls,
+  verifyB2Object,
+} from '../services/b2Service.js';
 
 const getFileExtension = (name = '') => {
   const parts = String(name).toLowerCase().split('.');
@@ -38,6 +42,7 @@ const getActorForTransfer = async (req, session) => {
 };
 
 export const createTransfer = async (req, res) => {
+  let session = null;
   try {
     const { shopId } = req.params;
     if (!mongoose.Types.ObjectId.isValid(shopId)) {
@@ -53,13 +58,6 @@ export const createTransfer = async (req, res) => {
       return res.status(409).json({
         error: 'ORDERS_PAUSED',
         message: 'This shop is currently not accepting new print orders.',
-      });
-    }
-
-    if (!computeIsShopOnline(shop)) {
-      return res.status(409).json({
-        error: 'SHOP_OFFLINE',
-        message: 'The shop dashboard is currently offline. Direct transfer requires the shop to be online.',
       });
     }
 
@@ -99,7 +97,7 @@ export const createTransfer = async (req, res) => {
     const retentionDays = Math.min(7, shop.settings?.documentRetentionDays || 7);
     const expiresAt = computeExpiresAt(retentionDays);
 
-    const session = await TransferSession.create({
+    session = await TransferSession.create({
       shopId: shop._id,
       customerSessionId: data.customerSessionId,
       sessionTokenHash,
@@ -113,6 +111,15 @@ export const createTransfer = async (req, res) => {
       negotiationExpiresAt,
       expiresAt,
     });
+
+    const uploadUrls = await createB2UploadUrls(String(session._id), data.files);
+    for (const signed of uploadUrls) {
+      const file = session.fileSummary.find((item) => item.fileId === signed.fileId);
+      if (file) {
+        file.objectKey = signed.objectKey;
+      }
+    }
+    await session.save();
 
     const io = req.app.get('io');
     if (io) {
@@ -139,8 +146,16 @@ export const createTransfer = async (req, res) => {
         expiresAt: session.expiresAt,
       },
       sessionToken,
+      uploadUrls,
     });
   } catch (error) {
+    if (session) {
+      try {
+        await TransferSession.deleteOne({ _id: session._id });
+      } catch (cleanupError) {
+        console.error('Failed to clean up transfer session after B2 setup error:', cleanupError);
+      }
+    }
     return res.status(500).json({ error: 'SERVER_ERROR', message: error.message });
   }
 };
@@ -169,7 +184,7 @@ export const getTransfer = async (req, res) => {
 
     if (
       now > session.negotiationExpiresAt &&
-      ['requested', 'accepted', 'connecting'].includes(session.status)
+      ['requested', 'uploaded', 'accepted', 'connecting'].includes(session.status)
     ) {
       session.status = 'expired';
       session.failureReason = 'Transfer session negotiation timed out';
@@ -220,7 +235,7 @@ export const acceptTransfer = async (req, res) => {
       return res.status(410).json({ error: 'TRANSFER_EXPIRED', message: 'Transfer session has expired' });
     }
 
-    if (session.status !== 'requested') {
+    if (!['requested', 'uploaded'].includes(session.status)) {
       return res.status(409).json({
         error: 'INVALID_TRANSFER_STATE',
         message: `Transfer cannot be accepted in "${session.status}" state`,
@@ -254,6 +269,106 @@ export const acceptTransfer = async (req, res) => {
         status: session.status,
       },
     });
+  } catch (error) {
+    return res.status(500).json({ error: 'SERVER_ERROR', message: error.message });
+  }
+};
+
+export const markTransferUploaded = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'INVALID_ID', message: 'Invalid transfer ID' });
+    }
+
+    const session = await TransferSession.findById(id);
+    if (!session) {
+      return res.status(404).json({ error: 'TRANSFER_NOT_FOUND', message: 'Transfer session not found' });
+    }
+
+    const actor = await getActorForTransfer(req, session);
+    if (!actor || actor.type !== 'customer') {
+      return res.status(403).json({ error: 'UNAUTHORIZED_TRANSFER', message: 'Access denied' });
+    }
+
+    if (new Date() > session.expiresAt) {
+      return res.status(410).json({ error: 'TRANSFER_EXPIRED', message: 'Transfer session has expired' });
+    }
+    if (['completed', 'cancelled', 'failed', 'rejected', 'expired'].includes(session.status)) {
+      return res.status(409).json({
+        error: 'INVALID_TRANSFER_STATE',
+        message: `Files cannot be uploaded in "${session.status}" state`,
+      });
+    }
+
+    for (const file of session.fileSummary) {
+      if (!file.objectKey) {
+        return res.status(409).json({
+          error: 'UPLOAD_NOT_READY',
+          message: 'Upload object key is missing',
+        });
+      }
+      await verifyB2Object(file, file.objectKey);
+      file.uploadedAt = new Date();
+    }
+
+    if (session.status === 'requested') {
+      session.status = 'uploaded';
+    }
+    await session.save();
+
+    const io = req.app.get('io');
+    io?.to(`shop:${session.shopId}`).emit('transfer:uploaded', {
+      transferId: String(session._id),
+      shopId: String(session.shopId),
+      status: session.status,
+    });
+
+    return res.status(200).json({
+      transfer: {
+        _id: session._id,
+        status: session.status,
+      },
+    });
+  } catch (error) {
+    return res.status(400).json({
+      error: 'UPLOAD_VERIFICATION_FAILED',
+      message: error.message,
+    });
+  }
+};
+
+export const getTransferDownloads = async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ error: 'INVALID_ID', message: 'Invalid transfer ID' });
+    }
+
+    const session = await TransferSession.findById(id);
+    if (!session) {
+      return res.status(404).json({ error: 'TRANSFER_NOT_FOUND', message: 'Transfer session not found' });
+    }
+
+    const actor = await getActorForTransfer(req, session);
+    if (!actor || actor.type !== 'shop_owner') {
+      return res.status(403).json({ error: 'UNAUTHORIZED_TRANSFER', message: 'Access denied' });
+    }
+    if (session.status !== 'accepted') {
+      return res.status(409).json({
+        error: 'INVALID_TRANSFER_STATE',
+        message: `Files are not ready in "${session.status}" state`,
+      });
+    }
+    if (session.fileSummary.some((file) => !file.uploadedAt || !file.objectKey)) {
+      return res.status(409).json({
+        error: 'UPLOAD_INCOMPLETE',
+        message: 'Not all files have finished uploading',
+      });
+    }
+
+    const downloadUrls = await createB2DownloadUrls(String(session._id), session.fileSummary);
+    return res.status(200).json({ downloadUrls });
   } catch (error) {
     return res.status(500).json({ error: 'SERVER_ERROR', message: error.message });
   }

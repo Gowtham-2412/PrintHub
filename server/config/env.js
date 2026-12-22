@@ -31,6 +31,14 @@ export const env = {
   heartbeatTimeoutMs: Number(process.env.HEARTBEAT_TIMEOUT_MS || 45000),
   transferNegotiationTtlMs: Number(process.env.TRANSFER_NEGOTIATION_TTL_MS || 15 * 60 * 1000),
   defaultRetentionDays: Number(process.env.DEFAULT_RETENTION_DAYS || 7),
+  b2: {
+    endpoint: process.env.B2_ENDPOINT || '',
+    region: process.env.B2_REGION || 'us-west-004',
+    accessKeyId: process.env.B2_ACCESS_KEY_ID || '',
+    secretAccessKey: process.env.B2_SECRET_ACCESS_KEY || '',
+    bucket: process.env.B2_BUCKET || '',
+    signedUrlTtlSeconds: Number(process.env.B2_SIGNED_URL_TTL_SECONDS || 900),
+  },
 };
 
 export const isDevOriginAllowed = (origin = '') =>

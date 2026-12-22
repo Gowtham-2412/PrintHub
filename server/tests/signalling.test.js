@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import request from 'supertest';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
@@ -7,6 +7,22 @@ import { io as ioClient } from 'socket.io-client';
 import { createApp } from '../app.js';
 import { attachSignallingServer } from '../socket/signalling.js';
 import Shop from '../models/shop.js';
+
+vi.mock('../services/b2Service.js', () => ({
+  createB2UploadUrls: vi.fn(async (_transferId, files) =>
+    files.map((file) => ({
+      fileId: file.fileId,
+      objectKey: `transfers/test/${file.fileId}`,
+      uploadUrl: 'https://example.invalid/upload',
+      requiredHeaders: {
+        'Content-Type': file.mimeType,
+        'x-amz-meta-sha256': file.checksum,
+      },
+    }))
+  ),
+  createB2DownloadUrls: vi.fn(),
+  verifyB2Object: vi.fn(),
+}));
 
 let mongod;
 let app;
@@ -44,8 +60,8 @@ beforeEach(async () => {
   }
 });
 
-describe('Socket.IO Presence & Direct-Only WebRTC Signalling', () => {
-  it('authenticates shop owner, tracks presence, relays direct SDP/ICE, and drops relay ICE candidates', async () => {
+describe('Socket.IO Presence & Transfer Signalling', () => {
+  it('authenticates shop owner, tracks presence, and relays transfer acceptance', async () => {
     const reg = await request(app).post('/api/v1/auth/register').send({
       name: 'Shop Owner',
       email: 'sig@test.com',
@@ -125,31 +141,6 @@ describe('Socket.IO Presence & Direct-Only WebRTC Signalling', () => {
     );
     shopSocket.emit('transfer:accept', { transferId: transfer._id });
     await acceptedPromise;
-
-    // Relay candidate must be dropped; host candidate must be relayed
-    const receivedCandidates = [];
-    shopSocket.on('webrtc:ice-candidate', (payload) => receivedCandidates.push(payload));
-
-    custSocket.emit('webrtc:ice-candidate', {
-      transferId: transfer._id,
-      candidate: {
-        candidate: 'candidate:1 1 UDP 2122260223 192.0.2.1 3478 typ relay raddr 0.0.0.0 rport 0',
-        sdpMid: '0',
-        sdpMLineIndex: 0,
-      },
-    });
-    custSocket.emit('webrtc:ice-candidate', {
-      transferId: transfer._id,
-      candidate: {
-        candidate: 'candidate:2 1 UDP 2122260223 192.168.1.10 51234 typ host',
-        sdpMid: '0',
-        sdpMLineIndex: 0,
-      },
-    });
-
-    await new Promise((r) => setTimeout(r, 150));
-    expect(receivedCandidates).toHaveLength(1);
-    expect(receivedCandidates[0].candidate.candidate).toContain('typ host');
 
     custSocket.disconnect();
     shopSocket.disconnect();
